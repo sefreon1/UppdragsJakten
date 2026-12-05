@@ -75,25 +75,41 @@ function gone() { if (location.hash !== '#/') { toast('🗑️ Spelet har tagits
 function homeView() {
   const mine = adminGames();
   const code = h('input', { class: 'answer', placeholder: 'Spelkod, t.ex. k3x9pq', autocapitalize: 'off', maxlength: 12 });
+  const steps = (items) => h('ol', { class: 'steps' }, items.map(([em, b, txt]) => h('li', {}, h('span', { class: 'step-em' }, em), h('div', {}, h('b', {}, b), h('span', {}, txt)))));
   app.append(h('div', { class: 'page home' }, demoBanner(),
-    h('div', { class: 'hero' }, h('div', { html: LOGO }), h('h1', {}, 'UppdragsJakten'), h('p', { class: 'tag' }, 'Gåtor, fotojakt, GPS-spaning och agentprov för hela familjen – 10 till 70 år!')),
-    h('div', { class: 'card' }, h('h2', {}, '🕵️ Gå med i ett lag'),
-      h('p', {}, 'Skanna QR-koden från din lagledare med mobilkameran – eller skriv in spelkoden:'),
+    h('div', { class: 'hero' }, h('div', { html: LOGO }), h('h1', {}, 'UppdragsJakten'), h('p', { class: 'tag' }, 'Gåtor, fotojakt, GPS-spaning och agentprov för hela familjen – 10 till 70 år!'),
+      h('div', { class: 'row quick' }, h('button', { class: 'btn small', onclick: () => $('#join-card').scrollIntoView({ behavior: 'smooth' }) }, '🕵️ Gå med i spel'), h('button', { class: 'btn small ghost', onclick: () => $('#hq-card').scrollIntoView({ behavior: 'smooth' }) }, '✨ Skapa spel'))),
+    h('div', { class: 'card intro' }, h('h2', {}, '🎯 Vad går spelet ut på?'),
+      h('p', {}, 'Ni är hemliga agenter som tävlar mot varandra. Varje lag får en rad uppdrag i mobilen – lös dem rätt och snabbt så får ni poäng. Laget med flest poäng vinner!'),
+      h('p', {}, 'Ett lag kan vara en hel grupp – eller bara en person. Spela familj mot familj, kompis mot kompis eller alla mot alla.'),
+      h('div', { class: 'type-chips' }, ['🧩 Gåtor', '📸 Fotojakt', '📍 GPS-promenad', '🔎 Googla fram svar', '🔐 Koder', '🎮 Agentprov', '🤸 Rörelse'].map((t) => h('span', { class: 'chip' }, t))),
+      h('ul', { class: 'facts' },
+        h('li', {}, '⭐ Rätt svar = 3 poäng + upp till 3 extra för snabbhet (max 6 per uppdrag).'),
+        h('li', {}, '❌ Varje fel kostar 1 poäng. Efter 3 fel: 15 sekunders straff och ett nytt liknande uppdrag.'),
+        h('li', {}, '🎁 Lagkamrater får hemliga bonuskuvert med extrapoäng.'),
+        h('li', {}, '🏆 Högst poäng vinner – inte snabbast!'))),
+    h('div', { class: 'card' }, h('h2', {}, '🏢 Så gör spelledaren'),
+      steps([
+        ['✨', 'Skapa ett spel', 'Tryck "Skapa nytt spel" här nedanför och ge det ett namn.'],
+        ['⚙️', 'Välj inställningar', 'Inne eller ute, svårighetsnivå, och antingen antal uppdrag eller speltid.'],
+        ['👥', 'Skapa lag', 'Skriv in ett lagnamn – eller en persons namn om man spelar själv. Nivån kan sättas olika per lag.'],
+        ['📱', 'Dela QR-koden', 'Tryck "QR lagledare" och låt lagledaren skanna koden (eller skicka länken). Spelar någon själv är hen sin egen lagledare.'],
+        ['🚀', 'Starta spelet', 'När alla anslutit trycker du "Starta spelet". Under spelet godkänner du foton, kan skicka meddelanden och ser ställningen live.'],
+      ])),
+    h('div', { class: 'card' }, h('h2', {}, '⭐ Så gör lagledaren och spelarna'),
+      steps([
+        ['📷', 'Skanna koden', 'Lagledaren skannar QR-koden från spelledaren med mobilkameran och skriver sitt namn.'],
+        ['➕', 'Bjud in laget (om ni är fler)', 'Lagledaren visar sin egen QR-kod så att lagkamraterna kan gå med. Spelar du själv hoppar du över det här.'],
+        ['🕵️', 'Lös uppdragen', 'Lagledaren får uppdragen. Övriga i laget letar bonuskuvert och hjälper till.'],
+      ])),
+    h('div', { class: 'card', id: 'join-card' }, h('h2', {}, '🕵️ Gå med i ett spel'),
+      h('p', {}, 'Skanna QR-koden du fått med mobilkameran – eller skriv in spelkoden:'),
       h('div', { class: 'answer-box' }, code, h('button', { class: 'btn big', onclick: () => code.value.trim() && (location.hash = `#/code/${code.value.trim().toLowerCase()}`) }, 'Hitta spelet'))),
-    h('div', { class: 'card' }, h('h2', {}, '🏢 Högkvarteret'),
-      h('p', {}, 'Är du spelledare? Skapa ett nytt spel, gör lag och dela QR-koder till lagledarna.'),
+    h('div', { class: 'card', id: 'hq-card' }, h('h2', {}, '🏢 Högkvarteret – för spelledaren'),
       h('button', { class: 'btn big', onclick: createGame }, '✨ Skapa nytt spel'),
       mine.length ? h('div', { class: 'mine' }, h('h3', {}, 'Dina spel'), mine.map((g) => h('div', { class: 'mine-row' },
         h('a', { href: `#/admin/${g.id}/${g.key}` }, `📁 ${g.name}`, h('small', {}, new Date(g.createdAt).toLocaleString('sv-SE'))),
         h('button', { class: 'btn small link del', title: 'Ta bort spelet', onclick: async () => { if (await deleteGame(g.id, g.name)) route(); } }, '🗑️')))) : null),
-    h('div', { class: 'card rules' }, h('h2', {}, '📜 Så funkar det'),
-      h('ul', {},
-        h('li', {}, 'Varje lag får lika många uppdrag av samma typ – men med olika innehåll.'),
-        h('li', {}, 'Klarat uppdrag = 3 poäng + upp till 3 extra för snabbhet. Max 6 per uppdrag.'),
-        h('li', {}, 'Varje fel försök kostar 1 poäng. Efter 3 fel: 15 sekunders straff och ett nytt liknande uppdrag.'),
-        h('li', {}, 'Lagets övriga agenter får hemliga bonuskuvert med extrapoäng.'),
-        h('li', {}, 'Vinner gör laget som klarar alla uppdrag med HÖGST poäng – inte snabbast!'),
-        h('li', {}, 'Spelledaren väljer svårighetsnivå (även olika för olika lag), antal uppdrag och om spelet ska ha tidsgräns.'))),
     h('footer', {}, 'UppdragsJakten · öppen källkod på GitHub')));
 }
 
@@ -202,7 +218,7 @@ async function adminView(g, key) {
 
   function teamQR(t) {
     const url = link('lead', g, t.id, t.leaderToken);
-    modal(h('div', { class: 'qr-modal' }, h('h2', {}, `${t.emoji} ${t.name}`), h('p', {}, 'Lagledaren skannar den här koden:'),
+    modal(h('div', { class: 'qr-modal' }, h('h2', {}, `${t.emoji} ${t.name}`), h('p', {}, 'Lagledaren skannar den här koden. Spelar någon ensam skannar hen själv koden och är sin egen lagledare.'),
       h('div', { class: 'qr', html: qrSvg(url, 300) }), h('div', { class: 'url' }, url),
       h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => share(url, `Lagledare för ${t.name} – UppdragsJakten`) }, '📤 Dela länk'))));
   }
@@ -249,11 +265,11 @@ async function adminView(g, key) {
         }))));
     }
 
-    const name = h('input', { class: 'answer', placeholder: 'Lagnamn, t.ex. De Hemliga Hararna', maxlength: 30, value: draft, oninput: (e) => (draft = e.target.value) });
+    const name = h('input', { class: 'answer', placeholder: 'Lagnamn eller spelarens namn', maxlength: 30, value: draft, oninput: (e) => (draft = e.target.value) });
     const add = () => { const n = name.value.trim() || `Lag ${S.teams.length + 1}`; draft = ''; addTeam(n); };
     name.onkeydown = (e) => { if (e.key === 'Enter') add(); };
     const ranked = E.ranking(S.teams, !!gm.timeLimit);
-    root.append(h('div', { class: 'card' }, h('h2', {}, st === 'lobby' ? `👥 Lag (${S.teams.length})` : '🏆 Ställning'),
+    root.append(h('div', { class: 'card' }, h('h2', {}, st === 'lobby' ? `👥 Lag och spelare (${S.teams.length})` : '🏆 Ställning'),
       st === 'lobby' ? h('div', { class: 'answer-box' }, name, h('button', { class: 'btn', onclick: add }, '+ Skapa lag')) : null,
       h('div', { class: 'teams' }, (st === 'lobby' ? S.teams : ranked).map((t, i) => {
         const pl = S.players.filter((p) => p.teamId === t.id);
@@ -516,7 +532,7 @@ async function playView(g) {
         const url = link('join', g, t.id);
         paneM.append(h('div', { class: 'card center' }, h('div', { class: 'big-emoji pulse' }, '🕵️'), h('h2', {}, 'Väntar på att Högkvarteret startar spelet…'), h('p', { class: 'muted' }, `Er nivå: ${LEVELS[teamLevel(t, gm)].label}`),
           h('div', { class: 'members' }, teamPlayers().map((p) => h('span', { class: 'member' }, `${p.avatar} ${p.name}${p.isLeader ? ' ⭐' : ''}`)))),
-        S.me.isLeader ? h('div', { class: 'card center' }, h('h2', {}, '➕ Bjud in fler agenter'), h('p', {}, 'Låt lagkamraterna skanna koden med mobilkameran:'), h('div', { class: 'qr', html: qrSvg(url, 260) }),
+        S.me.isLeader ? h('div', { class: 'card center' }, h('h2', {}, '➕ Bjud in fler agenter'), h('p', {}, 'Låt lagkamraterna skanna koden med mobilkameran. Spelar du själv behöver du inte göra något – vänta bara på start!'), h('div', { class: 'qr', html: qrSvg(url, 260) }),
           h('button', { class: 'btn', onclick: () => share(url, `Gå med i ${t.name} – UppdragsJakten`) }, '📤 Dela länk')) : null,
         rulesCard());
       } else if (key.startsWith('countdown')) {

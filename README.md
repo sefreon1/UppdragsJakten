@@ -6,6 +6,8 @@ Ett lagspel i mobilen för alla åldrar (10–70 år). Lagen löser gåtor, knä
 
 ---
 
+> **Ett lag kan vara en hel grupp eller bara en person.** Den som spelar ensam skannar lagledarkoden själv och är sin egen lagledare.
+
 ## Så går ett spel till
 
 1. **Spelledaren** (Högkvarteret) öppnar sidan och trycker **Skapa nytt spel**.
