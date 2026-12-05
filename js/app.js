@@ -284,7 +284,7 @@ async function adminView(g, key) {
     if (st === 'running') root.append(h('div', { class: 'card center' }, h('p', { class: 'muted' }, 'När alla lag är klara (eller tiden är slut) avslutar du spelet.'),
       h('button', { class: 'btn danger big', onclick: () => confirm('Avsluta spelet och visa vinnaren?') && db.update(G(g), { status: 'ended', endedAt: Date.now() }) }, '🏁 Avsluta spelet')));
     if (st === 'ended') root.append(podium(ranked, !!gm.timeLimit));
-    if (st !== 'running') root.append(h('div', { class: 'center' }, h('button', { class: 'btn small link del', onclick: async () => { if (await deleteGame(g, gm.name)) location.hash = '#/'; } }, '🗑️ Ta bort spelet')));
+    if (st !== 'running') root.append(h('div', { class: 'center' }, h('button', { class: 'btn small link del', onclick: async () => { if (await deleteGame(g, gm.name)) { if (location.hash === '#/') route(); else location.hash = '#/'; } } }, '🗑️ Ta bort spelet')));
   }
   render();
 }
