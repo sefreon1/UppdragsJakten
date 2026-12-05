@@ -102,6 +102,12 @@ Antalet uppdrag går att välja från 6 till 40, och tidsuppskattningen räknas 
 
 Många uppdrag skapas med slump ur mallar, så det blir tusentals varianter och olika uppdrag varje gång.
 
+### 📣 Meddelanden till lagen
+Tryck **📣 Skicka meddelande** i Högkvarteret. Välj *Alla lag* eller ett enskilt lag, skriv en text och/eller lägg till en bild eller ett foto. Meddelandet dyker upp direkt på lagens telefoner med ljud och vibration. Under den gula 📣-knappen i hörnet kan lagen läsa alla meddelanden igen.
+
+### 🗑️ Ta bort gamla spel
+På startsidan, under **Dina spel**, finns en 🗑️ vid varje spel. Du kan också trycka **Ta bort spelet** längst ner i Högkvarteret. Lag, spelare, poäng, foton och meddelanden raderas, och länkarna slutar fungera.
+
 ---
 
 ## 🔧 Installation (en gång, ca 10 minuter)
@@ -114,7 +120,7 @@ Sidan ligger på **GitHub Pages**. För att flera telefoner ska kunna spela till
 3. Välj **Build → Firestore Database → Create database**.
    - Välj en plats nära dig, till exempel `europe-north1` (Finland) eller `eur3`.
    - Välj **Production mode**.
-4. Gå till fliken **Regler (Rules)**, ersätt innehållet med det som står i filen [`firestore.rules`](firestore.rules) och tryck **Publish**.
+4. Gå till fliken **Regler (Rules)**, ersätt innehållet med det som står i filen [`firestore.rules`](firestore.rules) och tryck **Publish**. *(Har du lagt in reglerna tidigare? Lägg in dem igen när filen ändras – annars fungerar inte till exempel meddelanden och borttagning av spel.)*
 
 ### 2. Koppla spelet till Firebase
 1. Gå till **Projektinställningar ⚙️ → Allmänt → Dina appar** och klicka på webbikonen **`</>`**.

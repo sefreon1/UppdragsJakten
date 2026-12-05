@@ -45,7 +45,8 @@ label { display: block; font-weight: 600; margin: 10px 0 6px; } label select, la
 .hero h1 { font-size: 2.4rem; background: linear-gradient(90deg, var(--gold), var(--pink)); -webkit-background-clip: text; background-clip: text; color: transparent; margin: 8px 0 4px; }
 .tag { color: var(--muted); margin: 0; }
 .rules ul { padding-left: 1.2em; margin: 0; } .rules li { margin: 6px 0; }
-.mine { margin-top: 16px; } .mine-row { display: flex; justify-content: space-between; padding: 10px 0; border-top: 1px solid var(--line); color: var(--txt); text-decoration: none; } .mine-row small { color: var(--muted); }
+.mine { margin-top: 16px; } .mine-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); } .mine-row a { flex: 1; display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; color: var(--txt); text-decoration: none; } .mine-row small { color: var(--muted); }
+.del { color: #fca5a5 !important; }
 footer { text-align: center; color: var(--muted); font-size: .8rem; margin-top: 30px; }
 
 /* admin */
@@ -225,3 +226,9 @@ img.full { max-width: 100%; max-height: 80vh; display: block; margin: auto; bord
 .mode { font: inherit; text-align: left; padding: 12px; border-radius: 14px; border: 2px solid var(--line); background: #0b1238; color: var(--muted); cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
 .mode b { color: var(--txt); font-size: 1rem; } .mode small { font-size: .8rem; }
 .mode.on { border-color: var(--gold); background: var(--card2); box-shadow: 0 0 0 3px #facc1533; }
+
+.msg-fab { position: fixed; right: 14px; bottom: 18px; z-index: 50; width: 54px; height: 54px; border-radius: 50%; border: 0; background: var(--gold); font-size: 1.6rem; box-shadow: 0 6px 18px #0008; cursor: pointer; }
+.msg-fab::after { content: attr(data-n); position: absolute; top: -4px; right: -4px; background: #ef4444; color: #fff; font-size: .75rem; font-weight: 700; border-radius: 10px; padding: 1px 6px; }
+.msgs .msg { border-top: 1px solid var(--line); padding: 10px 0; } .msgs .msg p { font-size: 1.15rem; white-space: pre-wrap; margin: 6px 0; }
+.msgs .msg img, .compose .photo-prev img { width: 100%; border-radius: 12px; margin-top: 6px; }
+.compose { display: flex; flex-direction: column; gap: 10px; } .compose textarea { resize: vertical; font: inherit; }

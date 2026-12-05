@@ -1,5 +1,5 @@
 import { initDb, db, uid } from './db.js';
-import { h, $, toast, modal, qrSvg, share, sfx, confetti, fmtTime, AVATARS, TEAM_LOOKS } from './ui.js';
+import { h, $, toast, modal, qrSvg, share, sfx, confetti, fmtTime, AVATARS, TEAM_LOOKS, compressImage } from './ui.js';
 import { TYPES, LEVELS, planTypes, planMissions, generateBonus, estimateMinutes } from './missions.js';
 import * as E from './engine.js';
 import { renderMission, successSplash } from './play.js';
@@ -43,6 +43,35 @@ async function route() {
 window.addEventListener('hashchange', route);
 
 // ================= START =================
+// 📣 Spelledaren skickar text och/eller bild till alla lag eller ett lag
+function composeMessage(g, teams) {
+  let img = null;
+  const to = h('select', {}, h('option', { value: 'all' }, '📢 Alla lag'), teams.map((t) => h('option', { value: t.id }, `${t.emoji} ${t.name}`)));
+  const text = h('textarea', { class: 'answer', rows: 4, placeholder: 'T.ex. "Ledtråd: titta under bänken vid entrén!" eller "Samling vid fontänen kl 15!"' });
+  const file = h('input', { type: 'file', accept: 'image/*', class: 'hidden' });
+  const prev = h('div', { class: 'photo-prev' });
+  const imgBtn = h('button', { class: 'btn secondary', onclick: () => file.click() }, '🖼️ Lägg till bild/foto');
+  file.onchange = async () => {
+    if (!file.files[0]) return;
+    prev.textContent = 'Förbereder bild…';
+    try { img = await compressImage(file.files[0], 900, 0.65); prev.innerHTML = ''; prev.append(h('img', { src: img, alt: 'Vald bild' }), h('button', { class: 'btn small link del', onclick: () => { img = null; prev.innerHTML = ''; file.value = ''; } }, 'Ta bort bilden')); }
+    catch { prev.textContent = 'Kunde inte läsa bilden, försök igen.'; img = null; }
+  };
+  const send = h('button', { class: 'btn big', onclick: async () => {
+    const t = text.value.trim();
+    if (!t && !img) return toast('Skriv något eller välj en bild');
+    send.disabled = true; send.textContent = 'Skickar…';
+    try { await db.add(`${G(g)}/msgs`, { to: to.value, text: t, img: img || null, at: Date.now() }); close(); toast('📣 Meddelandet är skickat!'); sfx.tap(); }
+    catch (e) { console.error(e); send.disabled = false; send.textContent = '📤 Skicka'; toast('Kunde inte skicka (uppdatera Firestore-reglerna, se README)'); }
+  } }, '📤 Skicka');
+  const close = modal(h('div', { class: 'compose' }, h('h2', {}, '📣 Meddelande till lagen'),
+    h('label', {}, 'Till', to), h('label', {}, 'Meddelande', text), file, imgBtn, prev, send));
+  setTimeout(() => text.focus(), 50);
+}
+
+// När spelledaren raderat spelet medan någon har det öppet
+function gone() { if (location.hash !== '#/') { toast('🗑️ Spelet har tagits bort av spelledaren'); location.hash = '#/'; } }
+
 function homeView() {
   const mine = adminGames();
   const code = h('input', { class: 'answer', placeholder: 'Spelkod, t.ex. k3x9pq', autocapitalize: 'off', maxlength: 12 });
@@ -54,7 +83,9 @@ function homeView() {
     h('div', { class: 'card' }, h('h2', {}, '🏢 Högkvarteret'),
       h('p', {}, 'Är du spelledare? Skapa ett nytt spel, gör lag och dela QR-koder till lagledarna.'),
       h('button', { class: 'btn big', onclick: createGame }, '✨ Skapa nytt spel'),
-      mine.length ? h('div', { class: 'mine' }, h('h3', {}, 'Dina spel'), mine.slice(0, 6).map((g) => h('a', { class: 'mine-row', href: `#/admin/${g.id}/${g.key}` }, `📁 ${g.name}`, h('small', {}, new Date(g.createdAt).toLocaleString('sv-SE'))))) : null),
+      mine.length ? h('div', { class: 'mine' }, h('h3', {}, 'Dina spel'), mine.map((g) => h('div', { class: 'mine-row' },
+        h('a', { href: `#/admin/${g.id}/${g.key}` }, `📁 ${g.name}`, h('small', {}, new Date(g.createdAt).toLocaleString('sv-SE'))),
+        h('button', { class: 'btn small link del', title: 'Ta bort spelet', onclick: async () => { if (await deleteGame(g.id, g.name)) route(); } }, '🗑️')))) : null),
     h('div', { class: 'card rules' }, h('h2', {}, '📜 Så funkar det'),
       h('ul', {},
         h('li', {}, 'Varje lag får lika många uppdrag av samma typ – men med olika innehåll.'),
@@ -64,6 +95,27 @@ function homeView() {
         h('li', {}, 'Vinner gör laget som klarar alla uppdrag med HÖGST poäng – inte snabbast!'),
         h('li', {}, 'Spelledaren väljer svårighetsnivå (även olika för olika lag), antal uppdrag och om spelet ska ha tidsgräns.'))),
     h('footer', {}, 'UppdragsJakten · öppen källkod på GitHub')));
+}
+
+// Raderar spelet med lag, spelare och foton, och tar bort det ur "Dina spel".
+async function deleteGame(g, name) {
+  if (!confirm(`Ta bort spelet "${name}" för alltid?\n\nLag, spelare, poäng och foton raderas och länkarna slutar fungera.`)) return false;
+  const forget = () => localStorage.setItem('uj-admin-games', JSON.stringify(adminGames().filter((x) => x.id !== g)));
+  try {
+    if (await db.get(G(g))) {
+      for (const c of ['msgs', 'subs', 'players', 'teams']) {
+        const docs = await db.list(`${G(g)}/${c}`);
+        await Promise.all(docs.map((d) => db.remove(`${G(g)}/${c}/${d.id}`)));
+      }
+      await db.update(G(g), { status: 'deleted' });
+      await db.remove(G(g));
+    }
+  } catch (e) {
+    console.error(e);
+    if (!confirm('Spelet kunde inte raderas i databasen (troligen gamla Firestore-regler – se README).\n\nTa bort det från din lista ändå?')) return false;
+  }
+  forget(); toast('🗑️ Spelet är borttaget');
+  return true;
 }
 
 async function createGame() {
@@ -87,7 +139,7 @@ async function adminView(g, key) {
   let seenSubs = new Set(), firstSubs = true, draft = '';
 
   const unsub = [
-    db.watchDoc(G(g), (d) => { S.game = d; render(); }),
+    db.watchDoc(G(g), (d) => { if (!d) return gone(); S.game = d; render(); }),
     db.watchCol(`${G(g)}/teams`, (d) => { S.teams = d.sort((a, b) => a.order - b.order); render(); }),
     db.watchCol(`${G(g)}/players`, (d) => { S.players = d; render(); }),
     db.watchCol(`${G(g)}/subs`, (d) => {
@@ -167,7 +219,7 @@ async function adminView(g, key) {
     root.innerHTML = '';
     root.append(demoBanner(),
       h('div', { class: 'admin-head' }, h('div', {}, h('h1', {}, `🏢 ${gm.name}`), h('div', { class: 'muted' }, `Spelkod: `, h('b', { class: 'code' }, g), ' · ', { lobby: '🟡 Väntar på start', running: '🟢 Pågår', ended: '🏁 Avslutat' }[st], ` · ${LEVELS[gm.level || 'normal'].label}`, st === 'running' && gm.endsAt ? h('div', {}, h('span', { class: 'timer-left', 'data-left': gm.endsAt }, '')) : null)),
-        h('div', { class: 'row wrap' }, h('a', { class: 'btn ghost small', href: `#/board/${g}`, target: '_blank' }, '📺 Storbild'), h('button', { class: 'btn ghost small', onclick: () => share(location.href, 'Admin – UppdragsJakten') }, '🔑 Spara adminlänk'))));
+        h('div', { class: 'row wrap' }, h('a', { class: 'btn ghost small', href: `#/board/${g}`, target: '_blank' }, '📺 Storbild'), h('button', { class: 'btn ghost small', onclick: () => share(location.href, 'Admin – UppdragsJakten') }, '🔑 Spara adminlänk'), h('button', { class: 'btn small', onclick: () => composeMessage(g, S.teams) }, '📣 Skicka meddelande'))));
 
     if (st === 'lobby') {
       const sel = (k, opts) => h('select', { onchange: (e) => db.update(G(g), { [k]: isNaN(+e.target.value) ? e.target.value : +e.target.value }) }, opts.map(([v, l]) => h('option', { value: v, selected: String(gm[k]) === String(v) }, l)));
@@ -232,6 +284,7 @@ async function adminView(g, key) {
     if (st === 'running') root.append(h('div', { class: 'card center' }, h('p', { class: 'muted' }, 'När alla lag är klara (eller tiden är slut) avslutar du spelet.'),
       h('button', { class: 'btn danger big', onclick: () => confirm('Avsluta spelet och visa vinnaren?') && db.update(G(g), { status: 'ended', endedAt: Date.now() }) }, '🏁 Avsluta spelet')));
     if (st === 'ended') root.append(podium(ranked, !!gm.timeLimit));
+    if (st !== 'running') root.append(h('div', { class: 'center' }, h('button', { class: 'btn small link del', onclick: async () => { if (await deleteGame(g, gm.name)) location.hash = '#/'; } }, '🗑️ Ta bort spelet')));
   }
   render();
 }
@@ -308,13 +361,39 @@ async function playView(g) {
   const teamPlayers = () => S.players.filter((p) => p.teamId === me.teamId);
   const bonusEligible = () => S.me && (!S.me.isLeader || teamPlayers().length === 1);
 
-  [db.watchDoc(G(g), (d) => { S.game = d; render(); }),
+  [db.watchDoc(G(g), (d) => { if (!d) return gone(); S.game = d; render(); }),
     db.watchCol(`${G(g)}/teams`, (d) => { S.teams = d; render(); }),
     db.watchCol(`${G(g)}/players`, (d) => { S.players = d; S.me = d.find((p) => p.id === me.playerId) || null; render(); })].forEach(onCleanup);
 
   const ticker = setInterval(() => render(true), 500);
   onCleanup(() => clearInterval(ticker));
   onCleanup(() => { missionEl?.destroy?.(); bonusEl?.destroy?.(); });
+
+  // 📣 Meddelanden från Högkvarteret
+  const seenKey = `uj-msgs-${g}-${me.playerId}`;
+  const seenMsgs = new Set(JSON.parse(localStorage.getItem(seenKey) || '[]'));
+  let myMsgs = [], closeMsgs = null;
+  const fab = h('button', { class: 'msg-fab hidden', onclick: () => showMsgs(myMsgs, 'Meddelanden från Högkvarteret') }, '📣');
+  root.append(fab);
+  const showMsgs = (list, title) => {
+    closeMsgs?.();
+    closeMsgs = modal(h('div', { class: 'msgs' }, h('h2', {}, `📣 ${title}`),
+      [...list].reverse().map((m) => h('div', { class: 'msg' },
+        h('small', { class: 'muted' }, `${new Date(m.at).toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' })}${m.to === 'all' ? ' · till alla lag' : ' · bara till er'}`),
+        m.text ? h('p', {}, m.text) : null, m.img ? h('img', { src: m.img, alt: 'Bild från Högkvarteret' }) : null)),
+      h('button', { class: 'btn big', onclick: () => closeMsgs() }, 'Uppfattat! 👍')), { onClose: () => { closeMsgs = null; } });
+  };
+  onCleanup(db.watchCol(`${G(g)}/msgs`, (d) => {
+    myMsgs = d.filter((m) => m.to === 'all' || m.to === me.teamId).sort((a, b) => a.at - b.at);
+    fab.classList.toggle('hidden', !myMsgs.length);
+    fab.dataset.n = myMsgs.length;
+    const fresh = myMsgs.filter((m) => !seenMsgs.has(m.id));
+    if (!fresh.length) return;
+    fresh.forEach((m) => seenMsgs.add(m.id));
+    localStorage.setItem(seenKey, JSON.stringify([...seenMsgs]));
+    sfx.bonus(); navigator.vibrate?.([120, 60, 120]);
+    showMsgs(fresh, fresh.length > 1 ? 'Nya meddelanden!' : 'Nytt meddelande!');
+  }));
 
   // ---- åtgärder (huvuduppdrag)
   const env = () => S.game?.env || 'mixed';
@@ -532,7 +611,7 @@ async function boardView(g) {
   };
   const bt = setInterval(() => root.querySelectorAll('[data-left]').forEach((el) => { const l = (+el.dataset.left - Date.now()) / 1000; el.textContent = `⏳ ${fmtTime(Math.max(0, l))} kvar`; el.classList.toggle('low', l < 120); }), 1000);
   onCleanup(() => clearInterval(bt));
-  [db.watchDoc(G(g), (d) => { const was = S.game?.status; S.game = d; if (was === 'running' && d.status === 'ended') confetti(200); render(); }),
+  [db.watchDoc(G(g), (d) => { if (!d) return gone(); const was = S.game?.status; S.game = d; if (was === 'running' && d.status === 'ended') confetti(200); render(); }),
     db.watchCol(`${G(g)}/teams`, (d) => { S.teams = d; render(); })].forEach(onCleanup);
 }
 
