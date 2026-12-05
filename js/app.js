@@ -183,7 +183,7 @@ async function adminView(g, key) {
 
     const name = h('input', { class: 'answer', placeholder: 'Lagnamn, t.ex. De Hemliga Hararna', maxlength: 30, value: draft, oninput: (e) => (draft = e.target.value) });
     const add = () => { const n = name.value.trim() || `Lag ${S.teams.length + 1}`; draft = ''; addTeam(n); };
-    name.onkeydown = (e) => e.key === 'Enter' && add();
+    name.onkeydown = (e) => { if (e.key === 'Enter') add(); };
     const ranked = E.ranking(S.teams);
     root.append(h('div', { class: 'card' }, h('h2', {}, st === 'lobby' ? `👥 Lag (${S.teams.length})` : '🏆 Ställning'),
       st === 'lobby' ? h('div', { class: 'answer-box' }, name, h('button', { class: 'btn', onclick: add }, '+ Skapa lag')) : null,
@@ -253,7 +253,7 @@ async function joinView(g, teamId, token) {
     localStorage.setItem(meKey(g), JSON.stringify({ playerId: pid, teamId }));
     location.hash = `#/play/${g}`;
   };
-  name.onkeydown = (e) => e.key === 'Enter' && go();
+  name.onkeydown = (e) => { if (e.key === 'Enter') go(); };
   app.append(h('div', { class: 'page' }, demoBanner(), h('div', { class: 'card join', style: { '--tc': team.color } },
     h('div', { class: 'join-emoji' }, team.emoji), h('h1', {}, team.name), h('p', { class: 'muted' }, `${game.name} · ${leader ? 'Du blir ⭐ LAGLEDARE' : 'Du går med som agent'}`),
     me && me.teamId === teamId ? h('a', { class: 'btn big secondary', href: `#/play/${g}` }, '↩️ Fortsätt där jag var') : null,
