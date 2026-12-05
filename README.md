@@ -107,6 +107,9 @@ Många uppdrag skapas med slump ur mallar, så det blir tusentals varianter och 
 ### 📣 Meddelanden till lagen
 Tryck **📣 Skicka meddelande** i Högkvarteret. Välj *Alla lag* eller ett enskilt lag, skriv en text och/eller lägg till en bild eller ett foto. Meddelandet dyker upp direkt på lagens telefoner som **⚠️ VIKTIGT MEDDELANDE!!!** med ljud och vibration, och det går inte att stänga förrän efter 5 sekunder. Under den gula 📣-knappen i hörnet kan lagen läsa alla meddelanden igen.
 
+### ❌ Neka bidrag
+När du nekar ett foto eller en teckning måste du skriva en anledning. Det finns också snabbval som "Suddigt foto" och "Fel sak". Laget ser anledningen direkt i uppdraget. Vid en **fotojakt** med flera bilder trycker du på de bilder som är fel: laget behöver bara göra om just dem, och övriga bilder ligger kvar. Du kan också trycka **Neka alla**. Ett nekat bidrag räknas som ett fel försök.
+
 ### 👁️ Övervaka ett lag
 Under spelet finns knappen **👁️ Övervaka** vid varje lag i Högkvarteret. Där ser du exakt vilket uppdrag laget har på skärmen just nu, med **facit** som bara du ser, och om laget har straff eller väntar på granskning. Vyn uppdateras automatiskt.
 

@@ -75,10 +75,17 @@ export function pendingPatch(team, uid, subId, now) {
   return { cur: { ...c, status: 'pending', subId, submittedAt: now } };
 }
 
-export function rejectPatch(team, subId, now, cfg) {
+// Nekat bidrag: räknas som ett fel försök. info = { reason, items } där items är
+// index på de saker i en fotojakt som ska göras om (resten behålls).
+export function rejectPatch(team, subId, now, cfg, info = {}) {
   const c = team.cur;
   if (!c || c.subId !== subId) return null;
-  return wrongPatch({ ...team, cur: { ...c, status: 'active' } }, c.m.uid, now, cfg);
+  const p = wrongPatch({ ...team, cur: { ...c, status: 'active' } }, c.m.uid, now, cfg);
+  if (!p) return null;
+  const reject = { reason: info.reason || '', items: info.items || null, subId, at: now };
+  if (p.cur.status === 'penalty') p.lastFail = { ...p.lastFail, reason: reject.reason };
+  else p.cur = { ...p.cur, reject };
+  return p;
 }
 
 export function approvePatch(team, subId, now) {

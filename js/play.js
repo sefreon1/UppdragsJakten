@@ -42,6 +42,12 @@ export function renderMission(m, ctx, opts = {}) {
     return card;
   }
 
+  const rj = opts.reject;
+  if (rj && !pending) {
+    const names = rj.items && m.check.kind === 'hunt' ? rj.items.map((i) => m.check.items[i]).filter(Boolean) : null;
+    body.append(h('div', { class: 'reject-box' }, h('b', {}, '❌ Högkvarteret nekade ert bidrag'), rj.reason ? h('p', {}, `”${rj.reason}”`) : null,
+      names ? h('p', { class: 'small' }, names.length === m.check.items.length ? 'Gör om alla bilderna.' : `Gör bara om: ${names.join(', ')}. Övriga bilder är sparade.`) : h('p', { class: 'small' }, 'Försök igen!')));
+  }
   if (opts.preview) { body.append(previewOf(m)); return card; }
 
   let inner;
@@ -55,7 +61,7 @@ export function renderMission(m, ctx, opts = {}) {
   else if (k === 'motion') inner = motionMission(m, ctx);
   else if (k === 'order') inner = orderInput(m, ctx);
   else if (k === 'blitz') inner = blitzInput(m, ctx);
-  else if (k === 'hunt') inner = huntInput(m, ctx);
+  else if (k === 'hunt') inner = huntInput(m, ctx, rj);
   body.append(inner);
   card.destroy = () => inner && inner.destroy && inner.destroy();
   return card;
@@ -126,10 +132,19 @@ function blitzInput(m, ctx) {
 }
 
 // ---- Fotojakt-lista: fota alla saker, skicka collage
-function huntInput(m, ctx) {
+function huntInput(m, ctx, rj) {
   const key = `uj-hunt-${m.uid}`;
   let shots = {};
   try { shots = JSON.parse(sessionStorage.getItem(key)) || {}; } catch { /* */ }
+  const rejected = new Set(rj?.items || []);
+  // Delvis nekad fotojakt: hämta de godkända bilderna från förra bidraget
+  if (rj?.subId && rj.items && !Object.keys(shots).length && ctx.loadSub) {
+    ctx.loadSub(rj.subId).then((sub) => {
+      if (!sub || !Array.isArray(sub.shots) || Object.keys(shots).length) return;
+      sub.shots.forEach((x, i) => { if (!rejected.has(i) && x.img) shots[i] = x.img; });
+      save(); draw();
+    }).catch(() => {});
+  }
   const items = m.check.items;
   const box = h('div', { class: 'hunt' });
   const file = h('input', { type: 'file', accept: 'image/*', capture: 'environment', class: 'hidden' });
@@ -144,7 +159,7 @@ function huntInput(m, ctx) {
     counter.textContent = `📸 ${n} av ${items.length} hittade`;
     send.disabled = n < items.length;
     items.forEach((it, i) => grid.append(h('button', { class: `hunt-cell ${shots[i] ? 'got' : ''}`, onclick: () => { target = i; file.value = ''; file.click(); } },
-      shots[i] ? h('img', { src: shots[i], alt: it }) : h('span', { class: 'hunt-plus' }, '📷'), h('span', { class: 'hunt-label' }, `${shots[i] ? '✅ ' : ''}${cap(it)}`))));
+      shots[i] ? h('img', { src: shots[i], alt: it }) : h('span', { class: 'hunt-plus' }, rejected.has(i) ? '🔁' : '📷'), h('span', { class: 'hunt-label' }, `${shots[i] ? '✅ ' : rejected.has(i) ? '❌ ' : ''}${cap(it)}`))));
   };
   file.onchange = async () => {
     if (!file.files[0] || target == null) return;
@@ -155,7 +170,7 @@ function huntInput(m, ctx) {
     send.disabled = true; send.textContent = 'Bygger collage…';
     const img = await collage(items, shots);
     try { sessionStorage.removeItem(key); } catch { /* */ }
-    ctx.photo(img);
+    ctx.photo(img, { shots: items.map((it, i) => ({ item: it, img: shots[i] })) });
   };
   draw();
   box.append(counter, h('p', { class: 'small muted' }, 'Tryck på en ruta för att fota just den saken. Ni kan byta bild genom att trycka igen.'), file, grid, send);

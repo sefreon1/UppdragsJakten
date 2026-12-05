@@ -207,20 +207,45 @@ async function adminView(g, key) {
     confetti();
   }
 
-  async function decide(s, ok) {
+  // Neka ett bidrag: anledning krävs. Vid fotojakt kan enskilda bilder nekas.
+  function rejectDialog(s) {
+    const shots = Array.isArray(s.shots) ? s.shots : null;
+    const sel = new Set();
+    const ta = h('textarea', { class: 'answer', rows: 3, placeholder: 'Varför nekas bidraget? Laget ser texten.' });
+    const quick = ['Suddigt foto', 'Fel sak', 'Saken syns inte tydligt', 'Ni måste vara med på bilden', 'Ta bilden närmare'];
+    const chips = h('div', { class: 'type-chips' }, quick.map((q) => h('button', { class: 'chip', onclick: () => { ta.value = ta.value ? `${ta.value}. ${q}` : q; } }, q)));
+    const btnSel = h('button', { class: 'btn danger', disabled: true }, 'Neka valda');
+    const grid = shots ? h('div', { class: 'rej-grid' }, shots.map((x, i) => h('button', { class: 'rej-cell', onclick: (e) => {
+      sel.has(i) ? sel.delete(i) : sel.add(i); e.currentTarget.classList.toggle('on', sel.has(i));
+      btnSel.disabled = !sel.size; btnSel.textContent = sel.size ? `❌ Neka ${sel.size} ${sel.size === 1 ? 'bild' : 'bilder'}` : 'Neka valda';
+    } }, h('img', { src: x.img, alt: x.item }), h('span', {}, x.item)))) : null;
+    const go = (items) => {
+      const reason = ta.value.trim();
+      if (!reason) { ta.focus(); return toast('Skriv en anledning så att laget vet vad som var fel', 'warn'); }
+      close(); decide(s, false, { reason, items });
+    };
+    btnSel.onclick = () => go([...sel].sort((a, b) => a - b));
+    const close = modal(h('div', { class: 'compose' }, h('h2', {}, '❌ Neka bidrag'),
+      h('p', { class: 'muted small' }, s.prompt),
+      shots ? h('p', {}, 'Tryck på de bilder som är fel – bara de behöver göras om:') : h('img', { src: s.img, class: 'rej-one', alt: 'bidrag' }),
+      grid, h('label', {}, 'Anledning', ta), chips,
+      shots ? h('div', { class: 'row wrap' }, btnSel, h('button', { class: 'btn danger ghost', onclick: () => go(shots.map((_, i) => i)) }, 'Neka alla')) : h('button', { class: 'btn danger big', onclick: () => go(null) }, '❌ Neka bidraget')), { wide: true });
+  }
+
+  async function decide(s, ok, info = {}) {
     if (s.status !== 'pending') return;
-    await db.update(`${G(g)}/subs/${s.id}`, { status: ok ? 'approved' : 'rejected', decidedAt: Date.now() });
+    await db.update(`${G(g)}/subs/${s.id}`, { status: ok ? 'approved' : 'rejected', decidedAt: Date.now(), reason: info.reason || null, rejectedItems: info.items || null });
     const now = Date.now();
     if (s.bonus) {
       let pts = 0;
       await db.tx(`${G(g)}/players/${s.playerId}`, (p) => {
         if (!p.bonus || p.bonus.subId !== s.id) return null;
         pts = ok ? E.bonusPoints(p.bonus.m, (p.bonus.submittedAt - p.bonus.openedAt) / 1000) : 0;
-        return { bonus: null, nextBonusAt: now + E.randBetween(E.BONUS_GAP), bonusPts: (p.bonusPts || 0) + pts, bonusCount: (p.bonusCount || 0) + (ok ? 1 : 0), bonusLast: { ok, pts, at: now } };
+        return { bonus: null, nextBonusAt: now + E.randBetween(E.BONUS_GAP), bonusPts: (p.bonusPts || 0) + pts, bonusCount: (p.bonusCount || 0) + (ok ? 1 : 0), bonusLast: { ok, pts, at: now, reason: info.reason || null } };
       });
       if (pts) await db.tx(`${G(g)}/teams/${s.teamId}`, (t) => ({ bonus: (t.bonus || 0) + pts }));
     } else {
-      await db.tx(`${G(g)}/teams/${s.teamId}`, (t) => (ok ? E.approvePatch(t, s.id, now) : E.rejectPatch(t, s.id, now, { env: S.game.env, level: teamLevel(t, S.game) })));
+      await db.tx(`${G(g)}/teams/${s.teamId}`, (t) => (ok ? E.approvePatch(t, s.id, now) : E.rejectPatch(t, s.id, now, { env: S.game.env, level: teamLevel(t, S.game) }, info)));
     }
   }
 
@@ -305,7 +330,7 @@ async function adminView(g, key) {
           const t = S.teams.find((x) => x.id === s.teamId) || {};
           return h('div', { class: 'sub' }, h('img', { src: s.img, alt: 'bidrag', onclick: () => modal(h('img', { src: s.img, class: 'full' }), { wide: true }) }),
             h('div', { class: 'sub-info' }, h('b', {}, `${t.emoji || ''} ${t.name || '?'}`, s.bonus ? ' · 🎁 bonus' : ''), h('small', {}, `av ${s.playerName}`), h('p', {}, s.prompt)),
-            h('div', { class: 'row' }, h('button', { class: 'btn ok', onclick: () => decide(s, true) }, '✅ Godkänn'), h('button', { class: 'btn danger', onclick: () => decide(s, false) }, '❌ Nej')));
+            h('div', { class: 'row' }, h('button', { class: 'btn ok', onclick: () => decide(s, true) }, '✅ Godkänn'), h('button', { class: 'btn danger', onclick: () => rejectDialog(s) }, '❌ Neka')));
         }))));
     }
 
@@ -404,7 +429,7 @@ async function playView(g) {
   const teamPath = `${G(g)}/teams/${me.teamId}`;
   const mePath = `${G(g)}/players/${me.playerId}`;
   const loadedAt = Date.now();
-  let seenResult = null, seenFail = null, seenStep = null, seenBonusLast = null, missionKey = '', missionEl = null, bonusKey = '', bonusEl = null, bonusReadyNotified = false;
+  let seenRej = null, seenResult = null, seenFail = null, seenStep = null, seenBonusLast = null, missionKey = '', missionEl = null, bonusKey = '', bonusEl = null, bonusReadyNotified = false;
 
   const root = h('div', { class: 'page play' });
   const head = h('div', { class: 'play-head' });
@@ -478,14 +503,15 @@ async function playView(g) {
       const p = await db.tx(teamPath, (t) => E.wrongPatch(t, m.uid, Date.now(), cfg()));
       if (p && p.cur && p.cur.status !== 'penalty') { sfx.bad(); toast(`❌ Fel! ${E.MAX_TRIES - p.cur.wrong} försök kvar`, 'bad'); }
     },
-    photo: async (img) => {
+    photo: async (img, extra = {}) => {
       if (blocked()) return;
       const st = E.curStep(team()?.cur) || m;
-      const subId = await db.add(`${G(g)}/subs`, { teamId: me.teamId, playerId: me.playerId, playerName: S.me?.name || '?', uid: m.uid, bonus: false, step: team()?.cur?.step || 0, hunt: st.check?.kind === 'hunt', img, prompt: st.check?.kind === 'hunt' ? `${st.title}: ${st.check.items.join(', ')}` : st.prompt, title: st.title, status: 'pending', createdAt: Date.now() });
+      const subId = await db.add(`${G(g)}/subs`, { teamId: me.teamId, playerId: me.playerId, playerName: S.me?.name || '?', uid: m.uid, bonus: false, step: team()?.cur?.step || 0, hunt: st.check?.kind === 'hunt', img, ...extra, prompt: st.check?.kind === 'hunt' ? `${st.title}: ${st.check.items.join(', ')}` : st.prompt, title: st.title, status: 'pending', createdAt: Date.now() });
       const p = await db.tx(teamPath, (t) => E.pendingPatch(t, m.uid, subId, Date.now()));
       if (!p) { await db.update(`${G(g)}/subs/${subId}`, { status: 'rejected' }); toast('En lagkamrat hann skicka först!'); }
     },
     swap: () => db.tx(teamPath, (t) => E.swapPatch(t, m.uid, Date.now(), cfg())),
+    loadSub: (id) => db.get(`${G(g)}/subs/${id}`),
     setGps: (gps) => db.tx(teamPath, (t) => E.setGpsPatch(t, m.uid, gps)),
     gpsStep: (n) => db.tx(teamPath, (t) => E.gpsStepPatch(t, m.uid, n)),
   });
@@ -532,13 +558,18 @@ async function playView(g) {
       if (seenStep !== null || t.lastStep.at > loadedAt) { sfx.ok(); toast(`🔗 Steg ${t.lastStep.step} klart! Nu kommer steg ${t.lastStep.step + 1}…`); }
       seenStep = t.lastStep.at;
     }
+    const rj = t.cur?.reject;
+    if (rj && rj.at !== seenRej) {
+      if (seenRej !== null || rj.at > loadedAt) { sfx.bad(); navigator.vibrate?.([150, 80, 150]); toast('❌ Högkvarteret nekade bidraget – se varför i uppdraget', 'bad'); }
+      seenRej = rj.at;
+    }
     if (t.lastFail && t.lastFail.at !== seenFail) {
-      if (seenFail !== null || t.lastFail.at > loadedAt) sfx.bad();
+      if (seenFail !== null || t.lastFail.at > loadedAt) { sfx.bad(); if (t.lastFail.reason) toast(`❌ Högkvarteret nekade: ${t.lastFail.reason}`, 'bad'); }
       seenFail = t.lastFail.at;
     }
     const bl = S.me.bonusLast;
     if (bl && bl.at !== seenBonusLast) {
-      if (seenBonusLast !== null || bl.at > loadedAt) { if (bl.ok) { sfx.bonus(); toast(`🎁 Bonus! +${bl.pts} till laget`); confetti(60); } else { sfx.bad(); toast('🎁 Bonusen misslyckades – ett nytt kuvert kommer snart!', 'warn'); } }
+      if (seenBonusLast !== null || bl.at > loadedAt) { if (bl.ok) { sfx.bonus(); toast(`🎁 Bonus! +${bl.pts} till laget`); confetti(60); } else { sfx.bad(); toast(`🎁 Bonusen nekades${bl.reason ? `: ${bl.reason}` : ''} – ett nytt kuvert kommer snart!`, 'warn'); } }
       seenBonusLast = bl.at;
     }
 
@@ -595,11 +626,11 @@ async function playView(g) {
         sfx.tick();
       } else if (key.startsWith('penalty')) {
         const s = key.split('|')[1];
-        paneM.append(h('div', { class: 'card center penalty' }, h('div', { class: 'big-emoji' }, '⛔'), h('h2', {}, 'Uppdraget misslyckades'), h('p', {}, 'Straff! Ett nytt liknande uppdrag kommer om'), h('div', { class: 'countdown bad' }, s), h('p', { class: 'muted' }, 'Andas. Peppa varandra. 💪')));
+        paneM.append(h('div', { class: 'card center penalty' }, h('div', { class: 'big-emoji' }, '⛔'), h('h2', {}, 'Uppdraget misslyckades'), t.lastFail?.reason && Date.now() - t.lastFail.at < 60000 ? h('div', { class: 'reject-box' }, h('b', {}, '❌ Högkvarteret nekade:'), h('p', {}, t.lastFail.reason)) : null, h('p', {}, 'Straff! Ett nytt liknande uppdrag kommer om'), h('div', { class: 'countdown bad' }, s), h('p', { class: 'muted' }, 'Andas. Peppa varandra. 💪')));
         sfx.tick();
       } else if (key.startsWith('m|')) {
         const c = t.cur;
-        missionEl = renderMission(c.m, ctxFor(c.m), { wrong: c.wrong, number: t.idx + 1, total: gm.timeLimit ? null : t.plan.length, pending: c.status === 'pending', step: c.step || 0 });
+        missionEl = renderMission(c.m, ctxFor(c.m), { reject: c.reject || null, wrong: c.wrong, number: t.idx + 1, total: gm.timeLimit ? null : t.plan.length, pending: c.status === 'pending', step: c.step || 0 });
         const timer = h('div', { class: 'mission-timer' });
         paneM.append(timer, missionEl);
       } else if (key.startsWith('timeup')) {

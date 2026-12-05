@@ -34,8 +34,8 @@ h1 { font-size: 1.8rem; } h2 { font-size: 1.3rem; }
 .btn.ok { background: linear-gradient(180deg, #4ade80, #22c55e); box-shadow: 0 4px 0 #15803d; color: #052e16; }
 .btn.danger { background: linear-gradient(180deg, #f87171, #ef4444); box-shadow: 0 4px 0 #991b1b; color: #fff; }
 
-input.answer, select { width: 100%; font: inherit; font-size: 1.15rem; padding: 14px; border-radius: 14px; border: 2px solid var(--line); background: #0b1238; color: var(--txt); outline: none; }
-input.answer:focus, select:focus { border-color: var(--gold); }
+input.answer, textarea.answer, select { width: 100%; font: inherit; font-size: 1.15rem; padding: 14px; border-radius: 14px; border: 2px solid var(--line); background: #0b1238; color: var(--txt); outline: none; }
+input.answer:focus, textarea.answer:focus, select:focus { border-color: var(--gold); }
 label { display: block; font-weight: 600; margin: 10px 0 6px; } label select, label input { margin-top: 6px; font-weight: 400; }
 .answer-box { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
 
@@ -255,3 +255,9 @@ img.full { max-width: 100%; max-height: 80vh; display: block; margin: auto; bord
 .mon-head { display: flex; gap: 10px; align-items: center; margin-right: 30px; } .mon-head div { display: flex; flex-direction: column; }
 .mon-state { padding: 8px 12px; border-radius: 10px; margin: 8px 0; font-weight: 700; } .mon-state.bad { background: #7f1d1d; } .mon-state.warn { background: #78350f; }
 .monitor .mission { pointer-events: none; }
+.reject-box { background: #7f1d1d; border: 2px solid #ef4444; border-radius: 12px; padding: 10px 12px; margin: 8px 0; } .reject-box p { margin: 4px 0 0; }
+.rej-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
+.rej-cell { position: relative; padding: 0; border: 3px solid var(--line); border-radius: 12px; overflow: hidden; background: #0b1238; color: var(--txt); font: inherit; cursor: pointer; }
+.rej-cell img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; } .rej-cell span { display: block; font-size: .8rem; padding: 4px; }
+.rej-cell.on { border-color: #ef4444; } .rej-cell.on::after { content: '❌'; position: absolute; top: 4px; right: 4px; font-size: 1.4rem; }
+.rej-one { width: 100%; border-radius: 12px; }
