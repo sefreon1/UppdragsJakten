@@ -25,9 +25,10 @@ export function toast(msg, kind = '') {
 export function modal(content, { onClose, wide } = {}) {
   const box = h('div', { class: `modal-box ${wide ? 'wide' : ''}` });
   const close = () => { wrap.remove(); onClose && onClose(); };
-  const wrap = h('div', { class: 'modal', onclick: (e) => { if (e.target === wrap) close(); } }, box);
+  const wrap = h('div', { class: 'modal', onclick: (e) => { if (e.target === wrap && !wrap.classList.contains('locked')) close(); } }, box);
   box.append(h('button', { class: 'modal-x', onclick: close, 'aria-label': 'Stäng' }, '✕'), content);
   document.body.append(wrap);
+  close.el = wrap;
   return close;
 }
 

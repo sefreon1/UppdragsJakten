@@ -241,3 +241,17 @@ img.full { max-width: 100%; max-height: 80vh; display: block; margin: auto; bord
 .step-em::after { content: counter(st); position: absolute; top: -6px; left: -6px; background: var(--gold); color: #1a1a1a; font-size: .7rem; font-weight: 800; border-radius: 50%; width: 18px; height: 18px; display: grid; place-items: center; }
 .steps li div { display: flex; flex-direction: column; gap: 2px; } .steps li span:not(.step-em) { color: var(--muted); font-size: .92rem; line-height: 1.4; }
 .quick { justify-content: center; gap: 8px; margin-top: 10px; }
+.flash-white { position: fixed; inset: 0; z-index: 9999; background: #fff; pointer-events: none; animation: flashw 1.6s ease-out forwards; }
+@keyframes flashw { 0%, 20% { opacity: 1; } 10%, 30% { opacity: .15; } 40% { opacity: .95; } 100% { opacity: 0; } }
+.msgs.important { text-align: left; }
+.imp-title { color: #fff; background: #dc2626; margin: -4px 0 8px; padding: 10px 12px; border-radius: 12px; animation: imp .6s ease-in-out 4 alternate; }
+@keyframes imp { from { transform: scale(1); } to { transform: scale(1.04); background: #f97316; } }
+.imp-bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin-bottom: 6px; }
+.imp-bar div { height: 100%; background: var(--gold); width: 100%; animation: impbar 5s linear forwards; }
+@keyframes impbar { to { width: 0; } }
+.modal.locked .modal-x { display: none; }
+.facit { margin-top: 12px; border: 2px dashed var(--gold); border-radius: 12px; padding: 10px; } .facit small { color: var(--gold); display: block; } .facit div { font-size: 1.15rem; font-weight: 700; }
+.blitz-list { padding-left: 22px; line-height: 1.5; }
+.mon-head { display: flex; gap: 10px; align-items: center; margin-right: 30px; } .mon-head div { display: flex; flex-direction: column; }
+.mon-state { padding: 8px 12px; border-radius: 10px; margin: 8px 0; font-weight: 700; } .mon-state.bad { background: #7f1d1d; } .mon-state.warn { background: #78350f; }
+.monitor .mission { pointer-events: none; }

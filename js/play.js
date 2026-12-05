@@ -7,7 +7,7 @@ import { gameMission, motionMission } from './games.js';
 import { MAX_TRIES } from './engine.js';
 
 export function renderMission(m, ctx, opts = {}) {
-  const { wrong = 0, tries = MAX_TRIES, number, total, pending = false, step = 0, chain = null } = opts;
+  const { wrong = 0, tries = MAX_TRIES, number, total, pending = false, step = 0, chain = null } = opts; // opts.preview = spelledarens övervakning
   if (m.check.kind === 'chain') {
     const sub = m.steps[step];
     return renderMission({ ...sub, quirk: step === 0 ? m.quirk : null }, ctx, { ...opts, chain: { title: m.title, intro: m.prompt, step, total: m.steps.length, quirk: m.quirk } });
@@ -41,6 +41,8 @@ export function renderMission(m, ctx, opts = {}) {
     body.append(h('div', { class: 'pending' }, h('div', { class: 'spinner' }), h('p', {}, 'Högkvarteret granskar ert bidrag…'), h('small', {}, 'Tiden räknas fram till när ni skickade in.')));
     return card;
   }
+
+  if (opts.preview) { body.append(previewOf(m)); return card; }
 
   let inner;
   const k = m.check.kind;
@@ -240,4 +242,22 @@ export function successSplash(pts, title, extra = '') {
   document.body.append(el);
   setTimeout(() => el.classList.add('out'), 1900);
   setTimeout(() => el.remove(), 2400);
+}
+
+// Spelledarens övervakning: samma uppdrag som laget ser, men utan knappar och med facit.
+function previewOf(m) {
+  const c = m.check, k = c.kind;
+  const facit = (txt) => h('div', { class: 'facit' }, h('small', {}, '🔑 Facit (syns bara för dig)'), h('div', {}, txt));
+  const note = (txt) => h('p', { class: 'muted small' }, txt);
+  if (k === 'text') return facit(c.kw ? `Nyckelord: ${c.kw.join(', ')}` : c.num != null ? `${String(c.num).replace('.', ',')}${c.tol ? ` (±${c.tol})` : ''}` : [...new Set((c.accept || []).map((x) => String(x).toLowerCase()))].slice(0, 3).join(' / '));
+  if (k === 'choice') return h('div', { class: 'choices' }, c.options.map((o, i) => h('div', { class: `btn choice ${i === c.correct || i === c.also ? 'right' : ''}` }, o)));
+  if (k === 'order') return h('div', {}, note('Laget ser sakerna i blandad ordning:'), h('div', { class: 'choices' }, c.shown.map((o) => h('div', { class: 'btn choice' }, o))), facit(c.answer.join(' → ')));
+  if (k === 'blitz') return h('div', {}, note(`Laget svarar på ett påstående i taget (minst ${c.need} rätt):`), h('ol', { class: 'blitz-list' }, c.items.map((x) => h('li', {}, `${x.a ? '✅' : '❌'} ${x.t}`))));
+  if (k === 'hunt') return h('div', {}, note('Laget ska fota alla dessa och skicka ett collage:'), h('ul', { class: 'blitz-list' }, c.items.map((x) => h('li', {}, `📸 ${x}`))));
+  if (k === 'photo') return note('📷 Laget tar ett foto och skickar till dig för granskning.');
+  if (k === 'draw') return note('✏️ Laget ritar på skärmen och skickar teckningen till dig för granskning.');
+  if (k === 'gps') return note(`📍 Laget ser en ${c.variant === 'hotcold' ? 'varmt/kallt-mätare' : c.variant === 'compass' ? 'kompassuppgift utan karta' : c.variant === 'route' ? 'rutt med flera punkter' : 'pil och karta'} mot en punkt ca ${c.dist || '?'} m bort från där de stod när uppdraget började.`);
+  if (k === 'game') return note('🎮 Laget spelar minispelet på sin skärm.');
+  if (k === 'motion') return note('🤸 Laget gör rörelseprovet med telefonen.');
+  return note('');
 }

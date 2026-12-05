@@ -105,7 +105,13 @@ Antalet uppdrag går att välja från 6 till 40, och tidsuppskattningen räknas 
 Många uppdrag skapas med slump ur mallar, så det blir tusentals varianter och olika uppdrag varje gång.
 
 ### 📣 Meddelanden till lagen
-Tryck **📣 Skicka meddelande** i Högkvarteret. Välj *Alla lag* eller ett enskilt lag, skriv en text och/eller lägg till en bild eller ett foto. Meddelandet dyker upp direkt på lagens telefoner med ljud och vibration. Under den gula 📣-knappen i hörnet kan lagen läsa alla meddelanden igen.
+Tryck **📣 Skicka meddelande** i Högkvarteret. Välj *Alla lag* eller ett enskilt lag, skriv en text och/eller lägg till en bild eller ett foto. Meddelandet dyker upp direkt på lagens telefoner som **⚠️ VIKTIGT MEDDELANDE!!!** med ljud och vibration, och det går inte att stänga förrän efter 5 sekunder. Under den gula 📣-knappen i hörnet kan lagen läsa alla meddelanden igen.
+
+### 👁️ Övervaka ett lag
+Under spelet finns knappen **👁️ Övervaka** vid varje lag i Högkvarteret. Där ser du exakt vilket uppdrag laget har på skärmen just nu, med **facit** som bara du ser, och om laget har straff eller väntar på granskning. Vyn uppdateras automatiskt.
+
+### 📸 Larm vid nya bidrag
+När ett lag skickar in ett foto eller en teckning blinkar spelledarens skärm vitt, det plingar tre gånger och telefonen vibrerar.
 
 ### 🗑️ Ta bort gamla spel
 På startsidan, under **Dina spel**, finns en 🗑️ vid varje spel. Du kan också trycka **Ta bort spelet** längst ner i Högkvarteret. Lag, spelare, poäng, foton och meddelanden raderas, och länkarna slutar fungera.

@@ -69,6 +69,14 @@ function composeMessage(g, teams) {
   setTimeout(() => text.focus(), 50);
 }
 
+// Vit blinkning + ljud + vibration när ett lag skickar in något att granska
+function alertFlash() {
+  const f = h('div', { class: 'flash-white' });
+  document.body.append(f); setTimeout(() => f.remove(), 1700);
+  sfx.bonus(); setTimeout(() => sfx.bonus(), 450); setTimeout(() => sfx.bonus(), 900);
+  navigator.vibrate?.([200, 100, 200, 100, 200]);
+}
+
 // När spelledaren raderat spelet medan någon har det öppet
 function gone() { if (location.hash !== '#/') { toast('🗑️ Spelet har tagits bort av spelledaren'); location.hash = '#/'; } }
 
@@ -161,7 +169,7 @@ async function adminView(g, key) {
     db.watchCol(`${G(g)}/subs`, (d) => {
       S.subs = d;
       const pend = d.filter((s) => s.status === 'pending');
-      if (!firstSubs && pend.some((s) => !seenSubs.has(s.id))) { sfx.bonus(); toast('📸 Nytt bidrag att granska!'); }
+      if (!firstSubs && pend.some((s) => !seenSubs.has(s.id))) { alertFlash(); toast('📸 Nytt bidrag att granska!'); }
       pend.forEach((s) => seenSubs.add(s.id)); firstSubs = false;
       render();
     }),
@@ -228,7 +236,43 @@ async function adminView(g, key) {
       h('button', { class: 'btn', onclick: () => share(url, `Gå med i ${t.name}`) }, '📤 Dela länk')));
   }
 
+  // 👁️ Övervaka ett lag: visar exakt vilket uppdrag laget har på skärmen just nu (med facit)
+  let mon = null;
+  function monitor(t) {
+    const el = h('div', { class: 'monitor' });
+    mon = { id: t.id, el, key: '' };
+    const close = modal(el, { wide: true, onClose: () => { mon = null; } });
+    mon.close = close;
+    updateMonitor();
+  }
+  function updateMonitor() {
+    if (!mon) return;
+    const t = S.teams.find((x) => x.id === mon.id);
+    if (!t) return mon.close();
+    const c = t.cur, gm = S.game, now = Date.now();
+    const locked = E.isLocked(t, now);
+    const key = [t.idx, c?.m?.uid, c?.status, c?.wrong, c?.step, locked, t.finishedAt, gm.status].join('|');
+    if (key === mon.key) return;
+    mon.key = key;
+    const pl = S.players.filter((p) => p.teamId === t.id);
+    let state;
+    if (gm.status !== 'running') state = h('p', { class: 'muted' }, gm.status === 'lobby' ? 'Spelet har inte startat ännu.' : 'Spelet är slut.');
+    else if (t.finishedAt || !c) state = h('div', { class: 'card center' }, h('h2', {}, '🏁 Laget är klart!'), h('p', {}, `${E.total(t)} poäng`));
+    else state = h('div', {},
+      locked ? h('div', { class: 'mon-state bad' }, '⏳ Laget har 15 sekunders straff just nu') : null,
+      c.status === 'pending' ? h('div', { class: 'mon-state warn' }, '📸 Laget väntar på att du granskar deras bidrag') : null,
+      renderMission(c.m, {}, { preview: true, wrong: c.wrong, number: t.idx + 1, total: gm.timeLimit ? null : t.plan.length, pending: c.status === 'pending', step: c.step || 0 }));
+    mon.el.replaceChildren(
+      h('div', { class: 'mon-head' }, h('span', { class: 'temoji' }, t.emoji), h('div', {}, h('b', {}, `👁️ ${t.name}`), h('small', { class: 'muted' }, `${pl.map((p) => `${p.avatar} ${p.name}`).join(', ') || 'Inga spelare'} · ${E.total(t)} p · ${(t.results || []).length} klara`))),
+      h('p', { class: 'muted small' }, 'Så här ser lagets skärm ut just nu. Uppdateras automatiskt. Facit syns bara för dig.'),
+      state);
+  }
+
+  const monTick = setInterval(updateMonitor, 1000);
+  onCleanup(() => { clearInterval(monTick); mon?.close(); });
+
   function render() {
+    updateMonitor();
     const gm = S.game; if (!gm) return;
     const st = gm.status;
     const pend = S.subs.filter((s) => s.status === 'pending').sort((a, b) => a.createdAt - b.createdAt);
@@ -291,6 +335,7 @@ async function adminView(g, key) {
           t.finishedAt ? h('div', { class: 'cur-line' }, '🏁 Alla uppdrag klara!') : null,
           h('div', { class: 'row wrap' },
             st !== 'ended' ? h('button', { class: 'btn small', onclick: () => teamQR(t) }, '📱 QR lagledare') : null,
+            st === 'running' ? h('button', { class: 'btn small ghost', onclick: () => monitor(t) }, '👁️ Övervaka') : null,
             st !== 'ended' ? h('button', { class: 'btn small ghost', onclick: () => joinQR(t) }, '➕ QR deltagare') : null,
             st === 'running' && c && !t.finishedAt ? h('button', { class: 'btn small ghost', onclick: () => confirm(`Godkänna ${c.m.type === 'chain' ? `steg ${(c.step || 0) + 1} i ` : ''}"${c.m.title}" för ${t.name}? (t.ex. om GPS krånglar)`) && db.tx(`${G(g)}/teams/${t.id}`, (tt) => E.correctPatch(tt, c.m.uid, Date.now())) }, '✔️ Godkänn uppdrag') : null,
             st === 'lobby' ? h('button', { class: 'btn small link', onclick: () => confirm(`Ta bort ${t.name}?`) && db.remove(`${G(g)}/teams/${t.id}`) }, 'Ta bort') : null));
@@ -391,13 +436,23 @@ async function playView(g) {
   let myMsgs = [], closeMsgs = null;
   const fab = h('button', { class: 'msg-fab hidden', onclick: () => showMsgs(myMsgs, 'Meddelanden från Högkvarteret') }, '📣');
   root.append(fab);
-  const showMsgs = (list, title) => {
+  const showMsgs = (list, title, important = false) => {
     closeMsgs?.();
-    closeMsgs = modal(h('div', { class: 'msgs' }, h('h2', {}, `📣 ${title}`),
+    const ok = h('button', { class: 'btn big', onclick: () => closeMsgs() }, 'Uppfattat! 👍');
+    closeMsgs = modal(h('div', { class: `msgs ${important ? 'important' : ''}` }, important ? h('h2', { class: 'imp-title' }, '⚠️ VIKTIGT MEDDELANDE!!!') : h('h2', {}, `📣 ${title}`),
+      important ? h('div', { class: 'imp-bar' }, h('div', {})) : null,
       [...list].reverse().map((m) => h('div', { class: 'msg' },
         h('small', { class: 'muted' }, `${new Date(m.at).toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' })}${m.to === 'all' ? ' · till alla lag' : ' · bara till er'}`),
         m.text ? h('p', {}, m.text) : null, m.img ? h('img', { src: m.img, alt: 'Bild från Högkvarteret' }) : null)),
-      h('button', { class: 'btn big', onclick: () => closeMsgs() }, 'Uppfattat! 👍')), { onClose: () => { closeMsgs = null; } });
+      ok), { onClose: () => { closeMsgs = null; } });
+    if (important) {
+      // Meddelandet står kvar i minst 5 sekunder innan det går att stänga
+      const box = closeMsgs.el;
+      box?.classList.add('locked');
+      ok.disabled = true;
+      let n = 5; ok.textContent = `Läs meddelandet… ${n}`;
+      const iv = setInterval(() => { n--; if (n > 0) ok.textContent = `Läs meddelandet… ${n}`; else { clearInterval(iv); ok.disabled = false; ok.textContent = 'Uppfattat! 👍'; box?.classList.remove('locked'); } }, 1000);
+    }
   };
   onCleanup(db.watchCol(`${G(g)}/msgs`, (d) => {
     myMsgs = d.filter((m) => m.to === 'all' || m.to === me.teamId).sort((a, b) => a.at - b.at);
@@ -408,7 +463,7 @@ async function playView(g) {
     fresh.forEach((m) => seenMsgs.add(m.id));
     localStorage.setItem(seenKey, JSON.stringify([...seenMsgs]));
     sfx.bonus(); navigator.vibrate?.([120, 60, 120]);
-    showMsgs(fresh, fresh.length > 1 ? 'Nya meddelanden!' : 'Nytt meddelande!');
+    showMsgs(fresh, fresh.length > 1 ? 'Nya meddelanden!' : 'Nytt meddelande!', true);
   }));
 
   // ---- åtgärder (huvuduppdrag)
