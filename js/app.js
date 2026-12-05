@@ -1,0 +1,504 @@
+import { initDb, db, uid } from './db.js';
+import { h, $, toast, modal, qrSvg, share, sfx, confetti, fmtTime, AVATARS, TEAM_LOOKS } from './ui.js';
+import { TYPES, planTypes, planMissions, generateBonus } from './missions.js';
+import * as E from './engine.js';
+import { renderMission, successSplash } from './play.js';
+import { LOGO } from './art.js';
+
+const app = $('#app');
+let cleanup = [];
+const onCleanup = (f) => cleanup.push(f);
+const base = () => location.href.split('#')[0].split('?')[0];
+const link = (...p) => `${base()}#/${p.join('/')}`;
+const G = (g) => `games/${g}`;
+const meKey = (g) => `uj-me-${g}`;
+const getMe = (g) => { try { return JSON.parse(localStorage.getItem(meKey(g))); } catch { return null; } };
+const adminGames = () => { try { return JSON.parse(localStorage.getItem('uj-admin-games')) || []; } catch { return []; } };
+const ENV_LABEL = { mixed: '🌳🏠 Både ute och inne', outdoor: '🌳 Utomhus', indoor: '🏠 Inomhus' };
+
+function demoBanner() {
+  return db.mode === 'local' ? h('div', { class: 'demo' }, '🧪 DEMOLÄGE – data sparas bara i den här webbläsaren. Lägg in Firebase-nycklar i js/config.js för att spela på flera telefoner (se README).') : '';
+}
+
+// ================= ROUTER =================
+async function route() {
+  cleanup.forEach((f) => { try { f(); } catch { /* */ } }); cleanup = [];
+  window.scrollTo(0, 0);
+  const [, view, ...p] = (location.hash || '#/').split('/');
+  app.innerHTML = '';
+  try {
+    if (view === 'admin') await adminView(p[0], p[1]);
+    else if (view === 'lead') await joinView(p[0], p[1], p[2]);
+    else if (view === 'join') await joinView(p[0], p[1], null);
+    else if (view === 'play') await playView(p[0]);
+    else if (view === 'board') await boardView(p[0]);
+    else if (view === 'code') await codeView(p[0]);
+    else homeView();
+  } catch (e) {
+    console.error(e);
+    app.append(h('div', { class: 'page' }, h('div', { class: 'card' }, h('h2', {}, '😕 Något gick fel'), h('p', {}, String(e.message || e)), h('a', { class: 'btn', href: '#/' }, 'Till startsidan'))));
+  }
+}
+window.addEventListener('hashchange', route);
+
+// ================= START =================
+function homeView() {
+  const mine = adminGames();
+  const code = h('input', { class: 'answer', placeholder: 'Spelkod, t.ex. k3x9pq', autocapitalize: 'off', maxlength: 12 });
+  app.append(h('div', { class: 'page home' }, demoBanner(),
+    h('div', { class: 'hero' }, h('div', { html: LOGO }), h('h1', {}, 'UppdragsJakten'), h('p', { class: 'tag' }, 'Gåtor, fotojakt, GPS-spaning och agentprov för hela familjen – 10 till 70 år!')),
+    h('div', { class: 'card' }, h('h2', {}, '🕵️ Gå med i ett lag'),
+      h('p', {}, 'Skanna QR-koden från din lagledare med mobilkameran – eller skriv in spelkoden:'),
+      h('div', { class: 'answer-box' }, code, h('button', { class: 'btn big', onclick: () => code.value.trim() && (location.hash = `#/code/${code.value.trim().toLowerCase()}`) }, 'Hitta spelet'))),
+    h('div', { class: 'card' }, h('h2', {}, '🏢 Högkvarteret'),
+      h('p', {}, 'Är du spelledare? Skapa ett nytt spel, gör lag och dela QR-koder till lagledarna.'),
+      h('button', { class: 'btn big', onclick: createGame }, '✨ Skapa nytt spel'),
+      mine.length ? h('div', { class: 'mine' }, h('h3', {}, 'Dina spel'), mine.slice(0, 6).map((g) => h('a', { class: 'mine-row', href: `#/admin/${g.id}/${g.key}` }, `📁 ${g.name}`, h('small', {}, new Date(g.createdAt).toLocaleString('sv-SE'))))) : null),
+    h('div', { class: 'card rules' }, h('h2', {}, '📜 Så funkar det'),
+      h('ul', {},
+        h('li', {}, 'Varje lag får lika många uppdrag av samma typ – men med olika innehåll.'),
+        h('li', {}, 'Klarat uppdrag = 3 poäng + upp till 3 extra för snabbhet. Max 6 per uppdrag.'),
+        h('li', {}, 'Varje fel försök kostar 1 poäng. Efter 3 fel: 15 sekunders straff och ett nytt liknande uppdrag.'),
+        h('li', {}, 'Lagets övriga agenter får hemliga bonuskuvert med extrapoäng.'),
+        h('li', {}, 'Vinner gör laget som klarar alla uppdrag med HÖGST poäng – inte snabbast!'))),
+    h('footer', {}, 'UppdragsJakten · öppen källkod på GitHub')));
+}
+
+async function createGame() {
+  const name = prompt('Vad ska spelet heta?', `Uppdrag ${new Date().toLocaleDateString('sv-SE')}`);
+  if (name === null) return;
+  const id = uid(6), key = uid(10);
+  await db.set(G(id), { name: name || 'UppdragsJakten', status: 'lobby', env: 'mixed', count: 12, autoApprove: 0, adminKey: key, createdAt: Date.now() });
+  const list = adminGames(); list.unshift({ id, key, name, createdAt: Date.now() });
+  localStorage.setItem('uj-admin-games', JSON.stringify(list.slice(0, 20)));
+  location.hash = `#/admin/${id}/${key}`;
+}
+
+// ================= HÖGKVARTERET =================
+async function adminView(g, key) {
+  const game0 = await db.get(G(g));
+  if (!game0) throw new Error('Spelet finns inte.');
+  if (game0.adminKey !== key) throw new Error('Fel administratörslänk.');
+  const S = { game: game0, teams: [], players: [], subs: [] };
+  const root = h('div', { class: 'page admin' });
+  app.append(root);
+  let seenSubs = new Set(), firstSubs = true, draft = '';
+
+  const unsub = [
+    db.watchDoc(G(g), (d) => { S.game = d; render(); }),
+    db.watchCol(`${G(g)}/teams`, (d) => { S.teams = d.sort((a, b) => a.order - b.order); render(); }),
+    db.watchCol(`${G(g)}/players`, (d) => { S.players = d; render(); }),
+    db.watchCol(`${G(g)}/subs`, (d) => {
+      S.subs = d;
+      const pend = d.filter((s) => s.status === 'pending');
+      if (!firstSubs && pend.some((s) => !seenSubs.has(s.id))) { sfx.bonus(); toast('📸 Nytt bidrag att granska!'); }
+      pend.forEach((s) => seenSubs.add(s.id)); firstSubs = false;
+      render();
+    }),
+  ];
+  unsub.forEach(onCleanup);
+
+  // Auto-godkänn
+  const auto = setInterval(() => {
+    const sec = S.game?.autoApprove || 0; if (!sec || S.game.status !== 'running') return;
+    S.subs.filter((s) => s.status === 'pending' && Date.now() - s.createdAt > sec * 1000).forEach((s) => decide(s, true));
+  }, 3000);
+  onCleanup(() => clearInterval(auto));
+  const tick = setInterval(() => { root.querySelectorAll('[data-since]').forEach((el) => (el.textContent = fmtTime((Date.now() - +el.dataset.since) / 1000))); }, 1000);
+  onCleanup(() => clearInterval(tick));
+
+  async function addTeam(name) {
+    const i = S.teams.length;
+    const [emoji, color] = TEAM_LOOKS[i % TEAM_LOOKS.length];
+    await db.add(`${G(g)}/teams`, { name, emoji, color, leaderToken: uid(8), order: Date.now(), score: 0, bonus: 0, idx: 0, plan: null, cur: null, results: [], createdAt: Date.now() });
+  }
+
+  async function start() {
+    if (!S.teams.length) return toast('Skapa minst ett lag först!', 'warn');
+    const empty = S.teams.filter((t) => !S.players.some((p) => p.teamId === t.id));
+    if (empty.length && !confirm(`${empty.map((t) => t.name).join(', ')} har inga spelare ännu. Starta ändå?`)) return;
+    const types = planTypes(S.game.count, S.game.env, uid(6));
+    const plans = planMissions(types, S.teams.length, S.game.env);
+    const now = Date.now() + 3000;
+    await Promise.all(S.teams.map((t, i) => db.update(`${G(g)}/teams/${t.id}`, { plan: plans[i], ...E.startPatch({ ...t, plan: plans[i] }, now) })));
+    await db.update(G(g), { status: 'running', startedAt: now, types });
+    confetti();
+  }
+
+  async function decide(s, ok) {
+    if (s.status !== 'pending') return;
+    await db.update(`${G(g)}/subs/${s.id}`, { status: ok ? 'approved' : 'rejected', decidedAt: Date.now() });
+    const now = Date.now();
+    if (s.bonus) {
+      let pts = 0;
+      await db.tx(`${G(g)}/players/${s.playerId}`, (p) => {
+        if (!p.bonus || p.bonus.subId !== s.id) return null;
+        pts = ok ? E.bonusPoints(p.bonus.m, (p.bonus.submittedAt - p.bonus.openedAt) / 1000) : 0;
+        return { bonus: null, nextBonusAt: now + E.randBetween(E.BONUS_GAP), bonusPts: (p.bonusPts || 0) + pts, bonusCount: (p.bonusCount || 0) + (ok ? 1 : 0), bonusLast: { ok, pts, at: now } };
+      });
+      if (pts) await db.tx(`${G(g)}/teams/${s.teamId}`, (t) => ({ bonus: (t.bonus || 0) + pts }));
+    } else {
+      await db.tx(`${G(g)}/teams/${s.teamId}`, (t) => (ok ? E.approvePatch(t, s.id, now) : E.rejectPatch(t, s.id, now, S.game.env)));
+    }
+  }
+
+  function teamQR(t) {
+    const url = link('lead', g, t.id, t.leaderToken);
+    modal(h('div', { class: 'qr-modal' }, h('h2', {}, `${t.emoji} ${t.name}`), h('p', {}, 'Lagledaren skannar den här koden:'),
+      h('div', { class: 'qr', html: qrSvg(url, 300) }), h('div', { class: 'url' }, url),
+      h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => share(url, `Lagledare för ${t.name} – UppdragsJakten`) }, '📤 Dela länk'))));
+  }
+  function joinQR(t) {
+    const url = link('join', g, t.id);
+    modal(h('div', { class: 'qr-modal' }, h('h2', {}, `${t.emoji} ${t.name} – deltagare`), h('div', { class: 'qr', html: qrSvg(url, 300) }), h('div', { class: 'url' }, url),
+      h('button', { class: 'btn', onclick: () => share(url, `Gå med i ${t.name}`) }, '📤 Dela länk')));
+  }
+
+  function render() {
+    const gm = S.game; if (!gm) return;
+    const st = gm.status;
+    const pend = S.subs.filter((s) => s.status === 'pending').sort((a, b) => a.createdAt - b.createdAt);
+    root.innerHTML = '';
+    root.append(demoBanner(),
+      h('div', { class: 'admin-head' }, h('div', {}, h('h1', {}, `🏢 ${gm.name}`), h('div', { class: 'muted' }, `Spelkod: `, h('b', { class: 'code' }, g), ' · ', { lobby: '🟡 Väntar på start', running: '🟢 Pågår', ended: '🏁 Avslutat' }[st])),
+        h('div', { class: 'row wrap' }, h('a', { class: 'btn ghost small', href: `#/board/${g}`, target: '_blank' }, '📺 Storbild'), h('button', { class: 'btn ghost small', onclick: () => share(location.href, 'Admin – UppdragsJakten') }, '🔑 Spara adminlänk'))));
+
+    if (st === 'lobby') {
+      const sel = (k, opts) => h('select', { onchange: (e) => db.update(G(g), { [k]: isNaN(+e.target.value) ? e.target.value : +e.target.value }) }, opts.map(([v, l]) => h('option', { value: v, selected: String(gm[k]) === String(v) }, l)));
+      root.append(h('div', { class: 'card' }, h('h2', {}, '⚙️ Inställningar'),
+        h('label', {}, 'Var spelar ni?', sel('env', Object.entries(ENV_LABEL))),
+        h('label', {}, 'Antal uppdrag per lag', sel('count', [[6, '6 uppdrag (~30 min)'], [8, '8 uppdrag (~40 min)'], [10, '10 uppdrag (~50 min)'], [12, '12 uppdrag (~1 timme)'], [15, '15 uppdrag (~75 min)'], [18, '18 uppdrag (~1,5 timme)']])),
+        h('label', {}, 'Fotobidrag', sel('autoApprove', [[0, 'Jag godkänner alla själv'], [45, 'Godkänn automatiskt efter 45 s'], [90, 'Godkänn automatiskt efter 90 s']]))));
+    }
+
+    if (st !== 'lobby' && pend.length) {
+      root.append(h('div', { class: 'card queue' }, h('h2', {}, `📸 Att granska (${pend.length})`),
+        h('div', { class: 'subs' }, pend.map((s) => {
+          const t = S.teams.find((x) => x.id === s.teamId) || {};
+          return h('div', { class: 'sub' }, h('img', { src: s.img, alt: 'bidrag', onclick: () => modal(h('img', { src: s.img, class: 'full' }), { wide: true }) }),
+            h('div', { class: 'sub-info' }, h('b', {}, `${t.emoji || ''} ${t.name || '?'}`, s.bonus ? ' · 🎁 bonus' : ''), h('small', {}, `av ${s.playerName}`), h('p', {}, s.prompt)),
+            h('div', { class: 'row' }, h('button', { class: 'btn ok', onclick: () => decide(s, true) }, '✅ Godkänn'), h('button', { class: 'btn danger', onclick: () => decide(s, false) }, '❌ Nej')));
+        }))));
+    }
+
+    const name = h('input', { class: 'answer', placeholder: 'Lagnamn, t.ex. De Hemliga Hararna', maxlength: 30, value: draft, oninput: (e) => (draft = e.target.value) });
+    const add = () => { const n = name.value.trim() || `Lag ${S.teams.length + 1}`; draft = ''; addTeam(n); };
+    name.onkeydown = (e) => e.key === 'Enter' && add();
+    const ranked = E.ranking(S.teams);
+    root.append(h('div', { class: 'card' }, h('h2', {}, st === 'lobby' ? `👥 Lag (${S.teams.length})` : '🏆 Ställning'),
+      st === 'lobby' ? h('div', { class: 'answer-box' }, name, h('button', { class: 'btn', onclick: add }, '+ Skapa lag')) : null,
+      h('div', { class: 'teams' }, (st === 'lobby' ? S.teams : ranked).map((t, i) => {
+        const pl = S.players.filter((p) => p.teamId === t.id);
+        const c = t.cur;
+        const prog = t.plan ? (t.idx || 0) / t.plan.length : 0;
+        return h('div', { class: 'team-card', style: { '--tc': t.color } },
+          h('div', { class: 'team-top' }, st !== 'lobby' ? h('span', { class: 'rank' }, `${i + 1}`) : null, h('span', { class: 'temoji' }, t.emoji), h('b', {}, t.name),
+            st !== 'lobby' ? h('span', { class: 'tscore' }, `${E.total(t)} p`, t.bonus ? h('small', {}, ` (varav 🎁${t.bonus})`) : '') : null),
+          h('div', { class: 'members' }, pl.length ? pl.map((p) => h('span', { class: 'member' }, `${p.avatar || '🙂'} ${p.name}${p.isLeader ? ' ⭐' : ''}`)) : h('span', { class: 'muted' }, 'Inga spelare ännu')),
+          st !== 'lobby' && t.plan ? h('div', { class: 'progress' }, h('div', { style: { width: `${prog * 100}%` } })) : null,
+          st === 'running' && c ? h('div', { class: 'cur-line' }, `${TYPES[c.m.type]?.emoji} ${t.idx + 1}/${t.plan.length}: ${c.m.title} `,
+            c.status === 'pending' ? h('span', { class: 'chip warn' }, 'väntar på dig') : E.isLocked(t, Date.now()) ? h('span', { class: 'chip bad' }, 'straff') : h('span', { class: 'chip', 'data-since': c.startedAt }, ''),
+            c.wrong ? h('span', { class: 'chip bad' }, `${c.wrong} fel`) : null) : null,
+          t.finishedAt ? h('div', { class: 'cur-line' }, '🏁 Alla uppdrag klara!') : null,
+          h('div', { class: 'row wrap' },
+            st !== 'ended' ? h('button', { class: 'btn small', onclick: () => teamQR(t) }, '📱 QR lagledare') : null,
+            st !== 'ended' ? h('button', { class: 'btn small ghost', onclick: () => joinQR(t) }, '➕ QR deltagare') : null,
+            st === 'running' && c && !t.finishedAt ? h('button', { class: 'btn small ghost', onclick: () => confirm(`Godkänna "${c.m.title}" för ${t.name}? (t.ex. om GPS krånglar)`) && db.tx(`${G(g)}/teams/${t.id}`, (tt) => E.correctPatch(tt, c.m.uid, Date.now())) }, '✔️ Godkänn uppdrag') : null,
+            st === 'lobby' ? h('button', { class: 'btn small link', onclick: () => confirm(`Ta bort ${t.name}?`) && db.remove(`${G(g)}/teams/${t.id}`) }, 'Ta bort') : null));
+      }))));
+
+    if (st === 'lobby') root.append(h('div', { class: 'card center' }, h('p', {}, `${S.players.length} agenter har anslutit.`), h('button', { class: 'btn huge', onclick: start }, '🚀 STARTA SPELET')));
+    if (st === 'running') root.append(h('div', { class: 'card center' }, h('p', { class: 'muted' }, 'När alla lag är klara (eller tiden är slut) avslutar du spelet.'),
+      h('button', { class: 'btn danger big', onclick: () => confirm('Avsluta spelet och visa vinnaren?') && db.update(G(g), { status: 'ended', endedAt: Date.now() }) }, '🏁 Avsluta spelet')));
+    if (st === 'ended') root.append(podium(ranked));
+  }
+  render();
+}
+
+function podium(ranked) {
+  const top = ranked.slice(0, 3);
+  const order = [top[1], top[0], top[2]].filter(Boolean);
+  return h('div', { class: 'card center podium-card' }, h('h2', {}, '🏆 Resultat'),
+    h('div', { class: 'podium' }, order.map((t) => {
+      const place = ranked.indexOf(t) + 1;
+      return h('div', { class: `pod p${place}`, style: { '--tc': t.color } }, h('div', { class: 'pod-emoji' }, t.emoji), h('b', {}, t.name), h('div', {}, `${E.total(t)} p`), h('div', { class: 'pod-block' }, ['🥇', '🥈', '🥉'][place - 1]));
+    })),
+    ranked.length && !ranked[0].finishedAt ? h('p', { class: 'muted' }, 'Inget lag hann klara alla uppdrag – högst poäng vinner.') : null,
+    h('ol', { class: 'final-list' }, ranked.map((t) => h('li', {}, `${t.emoji} ${t.name} – ${E.total(t)} p `, h('small', {}, `(${t.score || 0} + 🎁${t.bonus || 0}, ${(t.results || []).length}/${t.plan?.length || 0} uppdrag${t.finishedAt ? ' ✅' : ''})`)))));
+}
+
+// ================= ANSLUT =================
+async function codeView(g) {
+  const game = await db.get(G(g));
+  if (!game) throw new Error('Hittade inget spel med den koden.');
+  const teams = (await db.list(`${G(g)}/teams`)).sort((a, b) => a.order - b.order);
+  app.append(h('div', { class: 'page' }, h('div', { class: 'card' }, h('h2', {}, `Välj lag i "${game.name}"`),
+    teams.length ? teams.map((t) => h('a', { class: 'btn big team-pick', style: { '--tc': t.color }, href: `#/join/${g}/${t.id}` }, `${t.emoji} ${t.name}`)) : h('p', {}, 'Inga lag ännu.'))));
+}
+
+async function joinView(g, teamId, token) {
+  const game = await db.get(G(g));
+  if (!game) throw new Error('Spelet finns inte (kontrollera länken).');
+  const team = await db.get(`${G(g)}/teams/${teamId}`);
+  if (!team) throw new Error('Laget finns inte.');
+  const leader = !!token;
+  if (leader && token !== team.leaderToken) throw new Error('Ogiltig lagledarlänk.');
+  const me = getMe(g);
+  let avatar = AVATARS[Math.floor(Math.random() * AVATARS.length)];
+  const name = h('input', { class: 'answer', placeholder: 'Ditt namn eller smeknamn', maxlength: 20, autocomplete: 'given-name' });
+  const avs = h('div', { class: 'avatars' }, AVATARS.map((a) => h('button', { class: `av ${a === avatar ? 'on' : ''}`, onclick: (e) => { avatar = a; avs.querySelectorAll('.av').forEach((x) => x.classList.remove('on')); e.target.classList.add('on'); } }, a)));
+  const go = async () => {
+    const n = name.value.trim(); if (!n) return toast('Skriv ditt namn!', 'warn');
+    const pid = await db.add(`${G(g)}/players`, { name: n, avatar, teamId, isLeader: leader, joinedAt: Date.now(), bonusPts: 0, bonusCount: 0 });
+    localStorage.setItem(meKey(g), JSON.stringify({ playerId: pid, teamId }));
+    location.hash = `#/play/${g}`;
+  };
+  name.onkeydown = (e) => e.key === 'Enter' && go();
+  app.append(h('div', { class: 'page' }, demoBanner(), h('div', { class: 'card join', style: { '--tc': team.color } },
+    h('div', { class: 'join-emoji' }, team.emoji), h('h1', {}, team.name), h('p', { class: 'muted' }, `${game.name} · ${leader ? 'Du blir ⭐ LAGLEDARE' : 'Du går med som agent'}`),
+    me && me.teamId === teamId ? h('a', { class: 'btn big secondary', href: `#/play/${g}` }, '↩️ Fortsätt där jag var') : null,
+    h('label', {}, 'Vad heter du?', name), h('label', {}, 'Välj din agentfigur'), avs,
+    h('button', { class: 'btn huge', onclick: go }, leader ? '⭐ Bli lagledare' : '🕵️ Gå med i laget'))));
+}
+
+// ================= SPELA =================
+async function playView(g) {
+  const me = getMe(g);
+  if (!me) { location.hash = '#/'; return; }
+  const S = { game: null, teams: [], players: [], me: null, tab: 'mission' };
+  const teamPath = `${G(g)}/teams/${me.teamId}`;
+  const mePath = `${G(g)}/players/${me.playerId}`;
+  const loadedAt = Date.now();
+  let seenResult = null, seenFail = null, seenBonusLast = null, missionKey = '', missionEl = null, bonusKey = '', bonusEl = null, bonusReadyNotified = false;
+
+  const root = h('div', { class: 'page play' });
+  const head = h('div', { class: 'play-head' });
+  const tabs = h('div', { class: 'tabs' });
+  const paneM = h('div', { class: 'pane' }), paneB = h('div', { class: 'pane' }), paneR = h('div', { class: 'pane' });
+  root.append(demoBanner(), head, tabs, paneM, paneB, paneR);
+  app.append(root);
+
+  // håll skärmen vaken
+  let lock; const wake = async () => { try { lock = await navigator.wakeLock?.request('screen'); } catch { /* */ } };
+  wake(); document.addEventListener('visibilitychange', wake);
+  onCleanup(() => { document.removeEventListener('visibilitychange', wake); lock?.release?.(); });
+
+  const team = () => S.teams.find((t) => t.id === me.teamId);
+  const teamPlayers = () => S.players.filter((p) => p.teamId === me.teamId);
+  const bonusEligible = () => S.me && (!S.me.isLeader || teamPlayers().length === 1);
+
+  [db.watchDoc(G(g), (d) => { S.game = d; render(); }),
+    db.watchCol(`${G(g)}/teams`, (d) => { S.teams = d; render(); }),
+    db.watchCol(`${G(g)}/players`, (d) => { S.players = d; S.me = d.find((p) => p.id === me.playerId) || null; render(); })].forEach(onCleanup);
+
+  const ticker = setInterval(() => render(true), 500);
+  onCleanup(() => clearInterval(ticker));
+  onCleanup(() => { missionEl?.destroy?.(); bonusEl?.destroy?.(); });
+
+  // ---- åtgärder (huvuduppdrag)
+  const env = () => S.game?.env || 'mixed';
+  const ctxFor = (m) => ({
+    getCur: () => team()?.cur,
+    correct: () => db.tx(teamPath, (t) => E.correctPatch(t, m.uid, Date.now())),
+    wrong: async () => {
+      const p = await db.tx(teamPath, (t) => E.wrongPatch(t, m.uid, Date.now(), env()));
+      if (p && p.cur && p.cur.status !== 'penalty') { sfx.bad(); toast(`❌ Fel! ${E.MAX_TRIES - p.cur.wrong} försök kvar`, 'bad'); }
+    },
+    photo: async (img) => {
+      const subId = await db.add(`${G(g)}/subs`, { teamId: me.teamId, playerId: me.playerId, playerName: S.me?.name || '?', uid: m.uid, bonus: false, img, prompt: m.prompt, title: m.title, status: 'pending', createdAt: Date.now() });
+      const p = await db.tx(teamPath, (t) => E.pendingPatch(t, m.uid, subId, Date.now()));
+      if (!p) { await db.update(`${G(g)}/subs/${subId}`, { status: 'rejected' }); toast('En lagkamrat hann skicka först!'); }
+    },
+    swap: () => db.tx(teamPath, (t) => E.swapPatch(t, m.uid, Date.now(), env())),
+    setGps: (gps) => db.tx(teamPath, (t) => E.setGpsPatch(t, m.uid, gps)),
+    gpsStep: (n) => db.tx(teamPath, (t) => E.gpsStepPatch(t, m.uid, n)),
+  });
+
+  // ---- bonusåtgärder
+  const bonusCtx = (m) => ({
+    getCur: () => null,
+    correct: async () => {
+      let pts = 0;
+      await db.tx(mePath, (p) => {
+        if (!p.bonus || p.bonus.m.uid !== m.uid) return null;
+        pts = E.bonusPoints(m, (Date.now() - p.bonus.openedAt) / 1000);
+        return { bonus: null, nextBonusAt: Date.now() + E.randBetween(E.BONUS_GAP), bonusPts: (p.bonusPts || 0) + pts, bonusCount: (p.bonusCount || 0) + 1, bonusLast: { ok: true, pts, at: Date.now() } };
+      });
+      if (pts) await db.tx(teamPath, (t) => ({ bonus: (t.bonus || 0) + pts }));
+    },
+    wrong: () => db.tx(mePath, (p) => (p.bonus && p.bonus.m.uid === m.uid ? { bonus: null, nextBonusAt: Date.now() + E.randBetween(E.BONUS_GAP), bonusLast: { ok: false, pts: 0, at: Date.now() } } : null)),
+    photo: async (img) => {
+      const subId = await db.add(`${G(g)}/subs`, { teamId: me.teamId, playerId: me.playerId, playerName: S.me?.name || '?', uid: m.uid, bonus: true, img, prompt: m.prompt, title: m.title, status: 'pending', createdAt: Date.now() });
+      await db.tx(mePath, (p) => (p.bonus && p.bonus.m.uid === m.uid ? { bonus: { ...p.bonus, status: 'pending', subId, submittedAt: Date.now() } } : null));
+    },
+    swap: () => {}, setGps: () => {}, gpsStep: () => {},
+  });
+
+  async function openBonus() {
+    const m = generateBonus(env(), S.me?.bonusUsed || []);
+    await db.tx(mePath, (p) => (p.bonus ? null : { bonus: { m, openedAt: Date.now(), status: 'open' }, bonusUsed: [...(p.bonusUsed || []), m.id].slice(-60) }));
+  }
+
+  function render(fromTick) {
+    const gm = S.game, t = team();
+    if (!gm || !t || !S.me) {
+      if (!fromTick && gm && S.players.length && !S.me) { paneM.innerHTML = ''; paneM.append(h('div', { class: 'card' }, h('p', {}, 'Du finns inte i spelet längre.'), h('a', { class: 'btn', href: '#/' }, 'Startsidan'))); }
+      return;
+    }
+    const now = Date.now();
+
+    // händelser: lyckat / misslyckat
+    if (t.lastResult && t.lastResult.at !== seenResult) {
+      if (seenResult !== null || t.lastResult.at > loadedAt) { successSplash(t.lastResult.points, t.lastResult.title, t.lastResult.wrong ? `${t.lastResult.wrong} fel försök (−${t.lastResult.wrong})` : `${t.lastResult.secs} sekunder`); if (t.finishedAt) confetti(); }
+      seenResult = t.lastResult.at;
+    }
+    if (t.lastFail && t.lastFail.at !== seenFail) {
+      if (seenFail !== null || t.lastFail.at > loadedAt) sfx.bad();
+      seenFail = t.lastFail.at;
+    }
+    const bl = S.me.bonusLast;
+    if (bl && bl.at !== seenBonusLast) {
+      if (seenBonusLast !== null || bl.at > loadedAt) { if (bl.ok) { sfx.bonus(); toast(`🎁 Bonus! +${bl.pts} till laget`); confetti(60); } else { sfx.bad(); toast('🎁 Bonusen misslyckades – ett nytt kuvert kommer snart!', 'warn'); } }
+      seenBonusLast = bl.at;
+    }
+
+    // bonus: tidsstyrt kuvert
+    if (gm.status === 'running' && bonusEligible() && !t.finishedAt && S.me.nextBonusAt == null && !fromTick) {
+      db.update(mePath, { nextBonusAt: Math.max(now, gm.startedAt || now) + E.randBetween(E.BONUS_FIRST) });
+    }
+    const bonusReady = gm.status === 'running' && bonusEligible() && !t.finishedAt && !S.me.bonus && S.me.nextBonusAt && now >= S.me.nextBonusAt;
+    if (bonusReady && !bonusReadyNotified) { bonusReadyNotified = true; sfx.bonus(); toast('📩 Ett hemligt bonuskuvert har dykt upp!'); }
+    if (!bonusReady) bonusReadyNotified = false;
+
+    // huvud
+    if (!fromTick || head.dataset.k !== `${t.score}|${t.bonus}|${t.idx}`) {
+      head.dataset.k = `${t.score}|${t.bonus}|${t.idx}`;
+      head.innerHTML = '';
+      head.style.setProperty('--tc', t.color);
+      head.append(h('div', { class: 'ph-team' }, h('span', { class: 'temoji' }, t.emoji), h('div', {}, h('b', {}, t.name), h('small', {}, `${S.me.avatar} ${S.me.name}${S.me.isLeader ? ' ⭐ lagledare' : ''}`))),
+        h('div', { class: 'ph-score' }, h('b', {}, E.total(t)), h('small', {}, 'poäng')));
+    }
+
+    // flikar
+    const showTabs = gm.status === 'running';
+    tabs.innerHTML = '';
+    if (showTabs) {
+      const tb = (id, label, badge) => h('button', { class: `tab ${S.tab === id ? 'on' : ''}`, onclick: () => { S.tab = id; render(); } }, label, badge ? h('span', { class: 'tbadge' }, badge) : null);
+      tabs.append(...[tb('mission', '🎯 Uppdrag'), bonusEligible() ? tb('bonus', '🎁 Bonus', bonusReady ? '!' : S.me.bonus ? '•' : '') : null, tb('rank', '🏆 Ställning')].filter(Boolean));
+    }
+    const tab = showTabs ? S.tab : 'mission';
+    paneM.hidden = tab !== 'mission'; paneB.hidden = tab !== 'bonus'; paneR.hidden = tab !== 'rank';
+
+    // ---- uppdragspanel
+    let key;
+    if (gm.status === 'lobby') key = `lobby|${teamPlayers().map((p) => p.id + p.name).join(',')}`;
+    else if (gm.status === 'ended') key = `ended|${S.teams.map((x) => E.total(x)).join(',')}`;
+    else if (t.finishedAt) key = `done|${S.teams.map((x) => E.total(x) + '' + x.idx).join(',')}`;
+    else if (!t.cur) key = 'wait';
+    else if (now < (gm.startedAt || 0)) key = `countdown|${Math.ceil((gm.startedAt - now) / 1000)}`;
+    else if (E.isLocked(t, now)) key = `penalty|${Math.ceil((t.cur.penaltyUntil - now) / 1000)}`;
+    else key = `m|${t.cur.m.uid}|${t.cur.status}|${t.cur.wrong}|${t.cur.gps ? 1 : 0}`;
+
+    if (key !== missionKey) {
+      missionKey = key; missionEl?.destroy?.(); missionEl = null; paneM.innerHTML = '';
+      if (key.startsWith('lobby')) {
+        const url = link('join', g, t.id);
+        paneM.append(h('div', { class: 'card center' }, h('div', { class: 'big-emoji pulse' }, '🕵️'), h('h2', {}, 'Väntar på att Högkvarteret startar spelet…'),
+          h('div', { class: 'members' }, teamPlayers().map((p) => h('span', { class: 'member' }, `${p.avatar} ${p.name}${p.isLeader ? ' ⭐' : ''}`)))),
+        S.me.isLeader ? h('div', { class: 'card center' }, h('h2', {}, '➕ Bjud in fler agenter'), h('p', {}, 'Låt lagkamraterna skanna koden med mobilkameran:'), h('div', { class: 'qr', html: qrSvg(url, 260) }),
+          h('button', { class: 'btn', onclick: () => share(url, `Gå med i ${t.name} – UppdragsJakten`) }, '📤 Dela länk')) : null,
+        rulesCard());
+      } else if (key.startsWith('countdown')) {
+        paneM.append(h('div', { class: 'card center' }, h('h2', {}, 'Spelet startar om'), h('div', { class: 'countdown' }, key.split('|')[1])));
+        sfx.tick();
+      } else if (key.startsWith('penalty')) {
+        const s = key.split('|')[1];
+        paneM.append(h('div', { class: 'card center penalty' }, h('div', { class: 'big-emoji' }, '⛔'), h('h2', {}, 'Uppdraget misslyckades'), h('p', {}, 'Straff! Ett nytt liknande uppdrag kommer om'), h('div', { class: 'countdown bad' }, s), h('p', { class: 'muted' }, 'Andas. Peppa varandra. 💪')));
+        sfx.tick();
+      } else if (key.startsWith('m|')) {
+        const c = t.cur;
+        missionEl = renderMission(c.m, ctxFor(c.m), { wrong: c.wrong, number: t.idx + 1, total: t.plan.length, pending: c.status === 'pending' });
+        const timer = h('div', { class: 'mission-timer' });
+        paneM.append(timer, missionEl);
+      } else if (key.startsWith('done') || key.startsWith('ended')) {
+        const ranked = E.ranking(S.teams);
+        if (key.startsWith('ended')) paneM.append(podium(ranked));
+        else paneM.append(h('div', { class: 'card center' }, h('div', { class: 'big-emoji' }, '🏁'), h('h2', {}, 'Alla uppdrag klara!'), h('p', {}, `Ni fick ${E.total(t)} poäng. Väntar på att Högkvarteret avslutar spelet…`)));
+        paneM.append(resultsCard(t));
+      } else paneM.append(h('div', { class: 'card center' }, h('div', { class: 'spinner' })));
+    }
+    // timer & poängvärde
+    const timerEl = paneM.querySelector('.mission-timer');
+    if (timerEl && t.cur && !t.finishedAt) {
+      const c = t.cur;
+      const secs = (Math.min(now, c.status === 'pending' ? c.submittedAt || now : now) - c.startedAt) / 1000;
+      const val = E.calcPoints(c.m, Math.max(0, secs), c.wrong);
+      timerEl.innerHTML = '';
+      timerEl.append(h('span', {}, `⏱️ ${fmtTime(Math.max(0, secs))}`), h('span', { class: 'stars' }, '★'.repeat(val) + '☆'.repeat(6 - val)), h('span', {}, `värt ${val} p`));
+    }
+
+    // ---- bonuspanel
+    if (bonusEligible()) {
+      const b = S.me.bonus;
+      let bk;
+      if (gm.status !== 'running' || t.finishedAt) bk = 'off';
+      else if (b) bk = `b|${b.m.uid}|${b.status}`;
+      else if (bonusReady) bk = 'ready';
+      else bk = `wait|${S.me.nextBonusAt ? Math.ceil((S.me.nextBonusAt - now) / 1000) : '-'}`;
+      if (bk !== bonusKey) {
+        bonusKey = bk; bonusEl?.destroy?.(); bonusEl = null; paneB.innerHTML = '';
+        const stats = h('div', { class: 'bonus-stats' }, `Dina bonuspoäng: ${S.me.bonusPts || 0} · Klarade kuvert: ${S.me.bonusCount || 0}`);
+        if (bk === 'off') paneB.append(h('div', { class: 'card center' }, h('p', {}, 'Inga fler bonuskuvert just nu.')), stats);
+        else if (bk === 'ready') paneB.append(h('div', { class: 'card center' }, h('div', { class: 'envelope', onclick: openBonus }, '📩'), h('h2', {}, 'Ett hemligt kuvert!'), h('p', {}, 'Bara ett försök – klarar du det snabbt får laget +2, annars +1.'), h('button', { class: 'btn huge', onclick: openBonus }, '✉️ Öppna kuvertet')), stats);
+        else if (bk.startsWith('wait')) paneB.append(h('div', { class: 'card center' }, h('div', { class: 'big-emoji' }, '⏳'), h('h2', {}, 'Nästa hemliga kuvert om'), h('div', { class: 'countdown small' }, S.me.nextBonusAt ? fmtTime(Math.max(0, (S.me.nextBonusAt - now) / 1000)) : '…'), h('p', { class: 'muted' }, 'Hjälp laget med huvuduppdraget så länge!')), stats);
+        else { bonusEl = renderMission(b.m, bonusCtx(b.m), { tries: 1, pending: b.status === 'pending' }); paneB.append(bonusEl, stats); }
+      }
+    }
+
+    // ---- ställning
+    if (!fromTick || paneR.dataset.k !== S.teams.map((x) => E.total(x) + x.idx).join()) {
+      paneR.dataset.k = S.teams.map((x) => E.total(x) + x.idx).join();
+      paneR.innerHTML = '';
+      paneR.append(rankCard(S.teams, me.teamId));
+    }
+  }
+  render();
+}
+
+function rulesCard() {
+  return h('div', { class: 'card rules' }, h('h2', {}, '📜 Regler i korthet'), h('ul', {},
+    h('li', {}, 'Klara uppdraget: 3 p + upp till 3 p för snabbhet.'), h('li', {}, 'Fel svar: −1 p. Tre fel: 15 s straff och nytt uppdrag.'),
+    h('li', {}, 'Lagkamrater får 🎁 bonuskuvert.'), h('li', {}, 'Högst poäng när alla uppdrag är klara vinner!')));
+}
+function resultsCard(t) {
+  return h('div', { class: 'card' }, h('h2', {}, '📋 Era uppdrag'), h('div', { class: 'results' }, (t.results || []).map((r, i) => h('div', { class: 'res' },
+    h('span', {}, `${i + 1}. ${TYPES[r.type]?.emoji || ''} ${r.title}`), h('span', { class: 'stars' }, '★'.repeat(r.points) + '☆'.repeat(6 - r.points)),
+    h('small', {}, `${fmtTime(r.secs)}${r.wrong ? ` · ${r.wrong} fel` : ''}${r.fails ? ` · ${r.fails} misslyckade` : ''}`)))));
+}
+function rankCard(teams, myId) {
+  const r = E.ranking(teams);
+  return h('div', { class: 'card' }, h('h2', {}, '🏆 Ställning'), h('div', { class: 'rank-list' }, r.map((t, i) => h('div', { class: `rank-row ${t.id === myId ? 'me' : ''}`, style: { '--tc': t.color } },
+    h('span', { class: 'rank' }, i + 1), h('span', { class: 'temoji' }, t.emoji), h('div', { class: 'grow' }, h('b', {}, t.name), h('div', { class: 'progress' }, h('div', { style: { width: `${t.plan ? ((t.idx || 0) / t.plan.length) * 100 : 0}%` } }))),
+    h('b', {}, `${E.total(t)} p`), t.finishedAt ? ' 🏁' : ''))), h('p', { class: 'muted small' }, 'Lag som klarat alla uppdrag rankas först. Högst poäng vinner!'));
+}
+
+// ================= STORBILD =================
+async function boardView(g) {
+  const S = { game: null, teams: [] };
+  const root = h('div', { class: 'page board' });
+  app.append(root);
+  const render = () => {
+    if (!S.game) return;
+    root.innerHTML = '';
+    root.append(h('div', { class: 'board-head' }, h('div', { html: LOGO }), h('h1', {}, S.game.name)));
+    if (S.game.status === 'ended') { root.append(podium(E.ranking(S.teams))); return; }
+    root.append(rankCard(S.teams, null));
+    if (S.game.status === 'lobby') root.append(h('p', { class: 'center muted' }, 'Spelet har inte startat ännu…'));
+  };
+  [db.watchDoc(G(g), (d) => { const was = S.game?.status; S.game = d; if (was === 'running' && d.status === 'ended') confetti(200); render(); }),
+    db.watchCol(`${G(g)}/teams`, (d) => { S.teams = d; render(); })].forEach(onCleanup);
+}
+
+// ================= START =================
+await initDb();
+route();

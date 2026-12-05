@@ -1,0 +1,27 @@
+rules_version = '2';
+// Regler för UppdragsJakten. Klistra in under Firestore → Regler i Firebase-konsolen.
+// Spelet har inga konton: den som har en länk kan läsa och skriva i det spelet.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /games/{gameId} {
+      allow read: if true;
+      allow create: if request.resource.data.keys().hasAll(['name', 'status', 'adminKey']);
+      allow update: if request.resource.data.adminKey == resource.data.adminKey;
+      allow delete: if false;
+
+      match /teams/{id} {
+        allow read, create, update: if true;
+        allow delete: if true;
+      }
+      match /players/{id} {
+        allow read, create, update: if true;
+        allow delete: if false;
+      }
+      match /subs/{id} {
+        // Foton sparas komprimerade (ca 50 kB) direkt i dokumentet
+        allow read, create, update: if true;
+        allow delete: if false;
+      }
+    }
+  }
+}
