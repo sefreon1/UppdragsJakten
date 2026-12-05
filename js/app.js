@@ -1,6 +1,6 @@
 import { initDb, db, uid } from './db.js';
 import { h, $, toast, modal, qrSvg, share, sfx, confetti, fmtTime, AVATARS, TEAM_LOOKS } from './ui.js';
-import { TYPES, planTypes, planMissions, generateBonus } from './missions.js';
+import { TYPES, LEVELS, planTypes, planMissions, generateBonus, estimateMinutes } from './missions.js';
 import * as E from './engine.js';
 import { renderMission, successSplash } from './play.js';
 import { LOGO } from './art.js';
@@ -60,7 +60,8 @@ function homeView() {
         h('li', {}, 'Klarat uppdrag = 3 poäng + upp till 3 extra för snabbhet. Max 6 per uppdrag.'),
         h('li', {}, 'Varje fel försök kostar 1 poäng. Efter 3 fel: 15 sekunders straff och ett nytt liknande uppdrag.'),
         h('li', {}, 'Lagets övriga agenter får hemliga bonuskuvert med extrapoäng.'),
-        h('li', {}, 'Vinner gör laget som klarar alla uppdrag med HÖGST poäng – inte snabbast!'))),
+        h('li', {}, 'Vinner gör laget som klarar alla uppdrag med HÖGST poäng – inte snabbast!'),
+        h('li', {}, 'Spelledaren väljer svårighetsnivå, antal uppdrag och om spelet ska ha tidsgräns.'))),
     h('footer', {}, 'UppdragsJakten · öppen källkod på GitHub')));
 }
 
@@ -68,7 +69,7 @@ async function createGame() {
   const name = prompt('Vad ska spelet heta?', `Uppdrag ${new Date().toLocaleDateString('sv-SE')}`);
   if (name === null) return;
   const id = uid(6), key = uid(10);
-  await db.set(G(id), { name: name || 'UppdragsJakten', status: 'lobby', env: 'mixed', count: 12, autoApprove: 0, adminKey: key, createdAt: Date.now() });
+  await db.set(G(id), { name: name || 'UppdragsJakten', status: 'lobby', env: 'mixed', level: 'normal', count: 20, timeLimit: 0, autoApprove: 0, adminKey: key, createdAt: Date.now() });
   const list = adminGames(); list.unshift({ id, key, name, createdAt: Date.now() });
   localStorage.setItem('uj-admin-games', JSON.stringify(list.slice(0, 20)));
   location.hash = `#/admin/${id}/${key}`;
@@ -104,7 +105,9 @@ async function adminView(g, key) {
     S.subs.filter((s) => s.status === 'pending' && Date.now() - s.createdAt > sec * 1000).forEach((s) => decide(s, true));
   }, 3000);
   onCleanup(() => clearInterval(auto));
-  const tick = setInterval(() => { root.querySelectorAll('[data-since]').forEach((el) => (el.textContent = fmtTime((Date.now() - +el.dataset.since) / 1000))); }, 1000);
+  const autoEnd = setInterval(() => { if (S.game?.status === 'running' && E.timeUp(S.game)) { db.update(G(g), { status: 'ended', endedAt: Date.now() }); confetti(150); } }, 2000);
+  onCleanup(() => clearInterval(autoEnd));
+  const tick = setInterval(() => { root.querySelectorAll('[data-left]').forEach((el) => { const l = (+el.dataset.left - Date.now()) / 1000; el.textContent = `⏳ ${fmtTime(Math.max(0, l))} kvar`; el.classList.toggle('low', l < 120); }); root.querySelectorAll('[data-since]').forEach((el) => (el.textContent = fmtTime((Date.now() - +el.dataset.since) / 1000))); }, 1000);
   onCleanup(() => clearInterval(tick));
 
   async function addTeam(name) {
@@ -118,10 +121,10 @@ async function adminView(g, key) {
     const empty = S.teams.filter((t) => !S.players.some((p) => p.teamId === t.id));
     if (empty.length && !confirm(`${empty.map((t) => t.name).join(', ')} har inga spelare ännu. Starta ändå?`)) return;
     const types = planTypes(S.game.count, S.game.env, uid(6));
-    const plans = planMissions(types, S.teams.length, S.game.env);
+    const plans = planMissions(types, S.teams.length, S.game.env, S.game.level || 'normal');
     const now = Date.now() + 3000;
     await Promise.all(S.teams.map((t, i) => db.update(`${G(g)}/teams/${t.id}`, { plan: plans[i], ...E.startPatch({ ...t, plan: plans[i] }, now) })));
-    await db.update(G(g), { status: 'running', startedAt: now, types });
+    await db.update(G(g), { status: 'running', startedAt: now, types, endsAt: S.game.timeLimit ? now + S.game.timeLimit * 60000 : null });
     confetti();
   }
 
@@ -138,7 +141,7 @@ async function adminView(g, key) {
       });
       if (pts) await db.tx(`${G(g)}/teams/${s.teamId}`, (t) => ({ bonus: (t.bonus || 0) + pts }));
     } else {
-      await db.tx(`${G(g)}/teams/${s.teamId}`, (t) => (ok ? E.approvePatch(t, s.id, now) : E.rejectPatch(t, s.id, now, S.game.env)));
+      await db.tx(`${G(g)}/teams/${s.teamId}`, (t) => (ok ? E.approvePatch(t, s.id, now) : E.rejectPatch(t, s.id, now, { env: S.game.env, level: S.game.level })));
     }
   }
 
@@ -160,14 +163,19 @@ async function adminView(g, key) {
     const pend = S.subs.filter((s) => s.status === 'pending').sort((a, b) => a.createdAt - b.createdAt);
     root.innerHTML = '';
     root.append(demoBanner(),
-      h('div', { class: 'admin-head' }, h('div', {}, h('h1', {}, `🏢 ${gm.name}`), h('div', { class: 'muted' }, `Spelkod: `, h('b', { class: 'code' }, g), ' · ', { lobby: '🟡 Väntar på start', running: '🟢 Pågår', ended: '🏁 Avslutat' }[st])),
+      h('div', { class: 'admin-head' }, h('div', {}, h('h1', {}, `🏢 ${gm.name}`), h('div', { class: 'muted' }, `Spelkod: `, h('b', { class: 'code' }, g), ' · ', { lobby: '🟡 Väntar på start', running: '🟢 Pågår', ended: '🏁 Avslutat' }[st], ` · ${LEVELS[gm.level || 'normal'].label}`, st === 'running' && gm.endsAt ? h('div', {}, h('span', { class: 'timer-left', 'data-left': gm.endsAt }, '')) : null)),
         h('div', { class: 'row wrap' }, h('a', { class: 'btn ghost small', href: `#/board/${g}`, target: '_blank' }, '📺 Storbild'), h('button', { class: 'btn ghost small', onclick: () => share(location.href, 'Admin – UppdragsJakten') }, '🔑 Spara adminlänk'))));
 
     if (st === 'lobby') {
       const sel = (k, opts) => h('select', { onchange: (e) => db.update(G(g), { [k]: isNaN(+e.target.value) ? e.target.value : +e.target.value }) }, opts.map(([v, l]) => h('option', { value: v, selected: String(gm[k]) === String(v) }, l)));
       root.append(h('div', { class: 'card' }, h('h2', {}, '⚙️ Inställningar'),
         h('label', {}, 'Var spelar ni?', sel('env', Object.entries(ENV_LABEL))),
-        h('label', {}, 'Antal uppdrag per lag', sel('count', [[6, '6 uppdrag (~30 min)'], [8, '8 uppdrag (~40 min)'], [10, '10 uppdrag (~50 min)'], [12, '12 uppdrag (~1 timme)'], [15, '15 uppdrag (~75 min)'], [18, '18 uppdrag (~1,5 timme)']])),
+        h('label', {}, 'Svårighetsnivå', sel('level', Object.entries(LEVELS).map(([k, v]) => [k, `${v.label}${k === 'easy' ? ' – barn och nybörjare' : k === 'hard' ? ' – för vana agenter' : ' – blandade åldrar'}`]))),
+        h('label', {}, 'Antal uppdrag per lag', sel('count', [6, 10, 15, 20, 25, 30, 40].map((n) => [n, `${n} uppdrag (ca ${estimateMinutes(n, gm.level)} min)`]))),
+        h('label', {}, 'Tidsgräns', sel('timeLimit', [[0, 'Ingen – spela tills alla lag är klara'], [15, '15 minuter'], [20, '20 minuter'], [30, '30 minuter'], [45, '45 minuter'], [60, '1 timme'], [90, '1,5 timme'], [120, '2 timmar']])),
+        h('p', { class: 'est' }, gm.timeLimit
+          ? `⏳ Spelet slutar efter ${gm.timeLimit} min – högst poäng vinner. ${estimateMinutes(gm.count, gm.level) < gm.timeLimit ? '💡 Tips: välj fler uppdrag än lagen hinner, så att ingen blir klar för tidigt.' : 'Lagen hinner troligen inte alla uppdrag – bra!'}`
+          : `⏱️ Uppskattad speltid: ca ${estimateMinutes(gm.count, gm.level)} minuter (snabba lag kan vara klara tidigare).`),
         h('label', {}, 'Fotobidrag', sel('autoApprove', [[0, 'Jag godkänner alla själv'], [45, 'Godkänn automatiskt efter 45 s'], [90, 'Godkänn automatiskt efter 90 s']]))));
     }
 
@@ -184,7 +192,7 @@ async function adminView(g, key) {
     const name = h('input', { class: 'answer', placeholder: 'Lagnamn, t.ex. De Hemliga Hararna', maxlength: 30, value: draft, oninput: (e) => (draft = e.target.value) });
     const add = () => { const n = name.value.trim() || `Lag ${S.teams.length + 1}`; draft = ''; addTeam(n); };
     name.onkeydown = (e) => { if (e.key === 'Enter') add(); };
-    const ranked = E.ranking(S.teams);
+    const ranked = E.ranking(S.teams, !!gm.timeLimit);
     root.append(h('div', { class: 'card' }, h('h2', {}, st === 'lobby' ? `👥 Lag (${S.teams.length})` : '🏆 Ställning'),
       st === 'lobby' ? h('div', { class: 'answer-box' }, name, h('button', { class: 'btn', onclick: add }, '+ Skapa lag')) : null,
       h('div', { class: 'teams' }, (st === 'lobby' ? S.teams : ranked).map((t, i) => {
@@ -203,19 +211,19 @@ async function adminView(g, key) {
           h('div', { class: 'row wrap' },
             st !== 'ended' ? h('button', { class: 'btn small', onclick: () => teamQR(t) }, '📱 QR lagledare') : null,
             st !== 'ended' ? h('button', { class: 'btn small ghost', onclick: () => joinQR(t) }, '➕ QR deltagare') : null,
-            st === 'running' && c && !t.finishedAt ? h('button', { class: 'btn small ghost', onclick: () => confirm(`Godkänna "${c.m.title}" för ${t.name}? (t.ex. om GPS krånglar)`) && db.tx(`${G(g)}/teams/${t.id}`, (tt) => E.correctPatch(tt, c.m.uid, Date.now())) }, '✔️ Godkänn uppdrag') : null,
+            st === 'running' && c && !t.finishedAt ? h('button', { class: 'btn small ghost', onclick: () => confirm(`Godkänna ${c.m.type === 'chain' ? `steg ${(c.step || 0) + 1} i ` : ''}"${c.m.title}" för ${t.name}? (t.ex. om GPS krånglar)`) && db.tx(`${G(g)}/teams/${t.id}`, (tt) => E.correctPatch(tt, c.m.uid, Date.now())) }, '✔️ Godkänn uppdrag') : null,
             st === 'lobby' ? h('button', { class: 'btn small link', onclick: () => confirm(`Ta bort ${t.name}?`) && db.remove(`${G(g)}/teams/${t.id}`) }, 'Ta bort') : null));
       }))));
 
     if (st === 'lobby') root.append(h('div', { class: 'card center' }, h('p', {}, `${S.players.length} agenter har anslutit.`), h('button', { class: 'btn huge', onclick: start }, '🚀 STARTA SPELET')));
     if (st === 'running') root.append(h('div', { class: 'card center' }, h('p', { class: 'muted' }, 'När alla lag är klara (eller tiden är slut) avslutar du spelet.'),
       h('button', { class: 'btn danger big', onclick: () => confirm('Avsluta spelet och visa vinnaren?') && db.update(G(g), { status: 'ended', endedAt: Date.now() }) }, '🏁 Avsluta spelet')));
-    if (st === 'ended') root.append(podium(ranked));
+    if (st === 'ended') root.append(podium(ranked, !!gm.timeLimit));
   }
   render();
 }
 
-function podium(ranked) {
+function podium(ranked, timed = false) {
   const top = ranked.slice(0, 3);
   const order = [top[1], top[0], top[2]].filter(Boolean);
   return h('div', { class: 'card center podium-card' }, h('h2', {}, '🏆 Resultat'),
@@ -223,7 +231,7 @@ function podium(ranked) {
       const place = ranked.indexOf(t) + 1;
       return h('div', { class: `pod p${place}`, style: { '--tc': t.color } }, h('div', { class: 'pod-emoji' }, t.emoji), h('b', {}, t.name), h('div', {}, `${E.total(t)} p`), h('div', { class: 'pod-block' }, ['🥇', '🥈', '🥉'][place - 1]));
     })),
-    ranked.length && !ranked[0].finishedAt ? h('p', { class: 'muted' }, 'Inget lag hann klara alla uppdrag – högst poäng vinner.') : null,
+    timed ? h('p', { class: 'muted' }, '⏰ Tiden är ute – högst poäng vinner!') : ranked.length && !ranked[0].finishedAt ? h('p', { class: 'muted' }, 'Inget lag hann klara alla uppdrag – högst poäng vinner.') : null,
     h('ol', { class: 'final-list' }, ranked.map((t) => h('li', {}, `${t.emoji} ${t.name} – ${E.total(t)} p `, h('small', {}, `(${t.score || 0} + 🎁${t.bonus || 0}, ${(t.results || []).length}/${t.plan?.length || 0} uppdrag${t.finishedAt ? ' ✅' : ''})`)))));
 }
 
@@ -269,7 +277,7 @@ async function playView(g) {
   const teamPath = `${G(g)}/teams/${me.teamId}`;
   const mePath = `${G(g)}/players/${me.playerId}`;
   const loadedAt = Date.now();
-  let seenResult = null, seenFail = null, seenBonusLast = null, missionKey = '', missionEl = null, bonusKey = '', bonusEl = null, bonusReadyNotified = false;
+  let seenResult = null, seenFail = null, seenStep = null, seenBonusLast = null, missionKey = '', missionEl = null, bonusKey = '', bonusEl = null, bonusReadyNotified = false;
 
   const root = h('div', { class: 'page play' });
   const head = h('div', { class: 'play-head' });
@@ -297,19 +305,24 @@ async function playView(g) {
 
   // ---- åtgärder (huvuduppdrag)
   const env = () => S.game?.env || 'mixed';
+  const cfg = () => ({ env: env(), level: S.game?.level || 'normal' });
+  const blocked = () => { if (E.timeUp(S.game)) { toast('⏰ Tiden är ute!', 'warn'); return true; } return false; };
   const ctxFor = (m) => ({
     getCur: () => team()?.cur,
-    correct: () => db.tx(teamPath, (t) => E.correctPatch(t, m.uid, Date.now())),
+    correct: () => !blocked() && db.tx(teamPath, (t) => E.correctPatch(t, m.uid, Date.now())),
     wrong: async () => {
-      const p = await db.tx(teamPath, (t) => E.wrongPatch(t, m.uid, Date.now(), env()));
+      if (blocked()) return;
+      const p = await db.tx(teamPath, (t) => E.wrongPatch(t, m.uid, Date.now(), cfg()));
       if (p && p.cur && p.cur.status !== 'penalty') { sfx.bad(); toast(`❌ Fel! ${E.MAX_TRIES - p.cur.wrong} försök kvar`, 'bad'); }
     },
     photo: async (img) => {
-      const subId = await db.add(`${G(g)}/subs`, { teamId: me.teamId, playerId: me.playerId, playerName: S.me?.name || '?', uid: m.uid, bonus: false, img, prompt: m.prompt, title: m.title, status: 'pending', createdAt: Date.now() });
+      if (blocked()) return;
+      const st = E.curStep(team()?.cur) || m;
+      const subId = await db.add(`${G(g)}/subs`, { teamId: me.teamId, playerId: me.playerId, playerName: S.me?.name || '?', uid: m.uid, bonus: false, step: team()?.cur?.step || 0, hunt: st.check?.kind === 'hunt', img, prompt: st.check?.kind === 'hunt' ? `${st.title}: ${st.check.items.join(', ')}` : st.prompt, title: st.title, status: 'pending', createdAt: Date.now() });
       const p = await db.tx(teamPath, (t) => E.pendingPatch(t, m.uid, subId, Date.now()));
       if (!p) { await db.update(`${G(g)}/subs/${subId}`, { status: 'rejected' }); toast('En lagkamrat hann skicka först!'); }
     },
-    swap: () => db.tx(teamPath, (t) => E.swapPatch(t, m.uid, Date.now(), env())),
+    swap: () => db.tx(teamPath, (t) => E.swapPatch(t, m.uid, Date.now(), cfg())),
     setGps: (gps) => db.tx(teamPath, (t) => E.setGpsPatch(t, m.uid, gps)),
     gpsStep: (n) => db.tx(teamPath, (t) => E.gpsStepPatch(t, m.uid, n)),
   });
@@ -335,7 +348,7 @@ async function playView(g) {
   });
 
   async function openBonus() {
-    const m = generateBonus(env(), S.me?.bonusUsed || []);
+    const m = generateBonus(env(), S.me?.bonusUsed || [], S.game?.level || 'normal');
     await db.tx(mePath, (p) => (p.bonus ? null : { bonus: { m, openedAt: Date.now(), status: 'open' }, bonusUsed: [...(p.bonusUsed || []), m.id].slice(-60) }));
   }
 
@@ -349,8 +362,12 @@ async function playView(g) {
 
     // händelser: lyckat / misslyckat
     if (t.lastResult && t.lastResult.at !== seenResult) {
-      if (seenResult !== null || t.lastResult.at > loadedAt) { successSplash(t.lastResult.points, t.lastResult.title, t.lastResult.wrong ? `${t.lastResult.wrong} fel försök (−${t.lastResult.wrong})` : `${t.lastResult.secs} sekunder`); if (t.finishedAt) confetti(); }
+      if (seenResult !== null || t.lastResult.at > loadedAt) { successSplash(t.lastResult.points, t.lastResult.title, (t.lastResult.extra ? `📢 ${t.lastResult.extra}  ` : '') + (t.lastResult.wrong ? `${t.lastResult.wrong} fel försök (−${t.lastResult.wrong})` : `${t.lastResult.secs} sekunder`)); if (t.finishedAt) confetti(); }
       seenResult = t.lastResult.at;
+    }
+    if (t.lastStep && t.lastStep.at !== seenStep) {
+      if (seenStep !== null || t.lastStep.at > loadedAt) { sfx.ok(); toast(`🔗 Steg ${t.lastStep.step} klart! Nu kommer steg ${t.lastStep.step + 1}…`); }
+      seenStep = t.lastStep.at;
     }
     if (t.lastFail && t.lastFail.at !== seenFail) {
       if (seenFail !== null || t.lastFail.at > loadedAt) sfx.bad();
@@ -366,18 +383,19 @@ async function playView(g) {
     if (gm.status === 'running' && bonusEligible() && !t.finishedAt && S.me.nextBonusAt == null && !fromTick) {
       db.update(mePath, { nextBonusAt: Math.max(now, gm.startedAt || now) + E.randBetween(E.BONUS_FIRST) });
     }
-    const bonusReady = gm.status === 'running' && bonusEligible() && !t.finishedAt && !S.me.bonus && S.me.nextBonusAt && now >= S.me.nextBonusAt;
+    const bonusReady = gm.status === 'running' && !E.timeUp(gm, now) && bonusEligible() && !t.finishedAt && !S.me.bonus && S.me.nextBonusAt && now >= S.me.nextBonusAt;
     if (bonusReady && !bonusReadyNotified) { bonusReadyNotified = true; sfx.bonus(); toast('📩 Ett hemligt bonuskuvert har dykt upp!'); }
     if (!bonusReady) bonusReadyNotified = false;
 
     // huvud
-    if (!fromTick || head.dataset.k !== `${t.score}|${t.bonus}|${t.idx}`) {
-      head.dataset.k = `${t.score}|${t.bonus}|${t.idx}`;
+    if (!fromTick || head.dataset.k !== `${t.score}|${t.bonus}|${t.idx}|${gm.endsAt}|${gm.status}`) {
+      head.dataset.k = `${t.score}|${t.bonus}|${t.idx}|${gm.endsAt}|${gm.status}`;
       head.innerHTML = '';
       head.style.setProperty('--tc', t.color);
       head.append(h('div', { class: 'ph-team' }, h('span', { class: 'temoji' }, t.emoji), h('div', {}, h('b', {}, t.name), h('small', {}, `${S.me.avatar} ${S.me.name}${S.me.isLeader ? ' ⭐ lagledare' : ''}`))),
-        h('div', { class: 'ph-score' }, h('b', {}, E.total(t)), h('small', {}, 'poäng')));
+        h('div', { class: 'ph-score' }, h('b', {}, E.total(t)), h('small', {}, 'poäng'), gm.status === 'running' && gm.endsAt ? h('div', { class: 'timer-left', 'data-left': gm.endsAt }) : null));
     }
+    head.querySelectorAll('[data-left]').forEach((el) => { const l = (+el.dataset.left - now) / 1000; el.textContent = `⏳ ${fmtTime(Math.max(0, l))}`; el.classList.toggle('low', l < 120); });
 
     // flikar
     const showTabs = gm.status === 'running';
@@ -393,11 +411,12 @@ async function playView(g) {
     let key;
     if (gm.status === 'lobby') key = `lobby|${teamPlayers().map((p) => p.id + p.name).join(',')}`;
     else if (gm.status === 'ended') key = `ended|${S.teams.map((x) => E.total(x)).join(',')}`;
+    else if (E.timeUp(gm, now)) key = `timeup|${S.teams.map((x) => E.total(x)).join(',')}`;
     else if (t.finishedAt) key = `done|${S.teams.map((x) => E.total(x) + '' + x.idx).join(',')}`;
     else if (!t.cur) key = 'wait';
     else if (now < (gm.startedAt || 0)) key = `countdown|${Math.ceil((gm.startedAt - now) / 1000)}`;
     else if (E.isLocked(t, now)) key = `penalty|${Math.ceil((t.cur.penaltyUntil - now) / 1000)}`;
-    else key = `m|${t.cur.m.uid}|${t.cur.status}|${t.cur.wrong}|${t.cur.gps ? 1 : 0}`;
+    else key = `m|${t.cur.m.uid}|${t.cur.status}|${t.cur.wrong}|${t.cur.gps ? 1 : 0}|${t.cur.step || 0}`;
 
     if (key !== missionKey) {
       missionKey = key; missionEl?.destroy?.(); missionEl = null; paneM.innerHTML = '';
@@ -417,12 +436,14 @@ async function playView(g) {
         sfx.tick();
       } else if (key.startsWith('m|')) {
         const c = t.cur;
-        missionEl = renderMission(c.m, ctxFor(c.m), { wrong: c.wrong, number: t.idx + 1, total: t.plan.length, pending: c.status === 'pending' });
+        missionEl = renderMission(c.m, ctxFor(c.m), { wrong: c.wrong, number: t.idx + 1, total: t.plan.length, pending: c.status === 'pending', step: c.step || 0 });
         const timer = h('div', { class: 'mission-timer' });
         paneM.append(timer, missionEl);
+      } else if (key.startsWith('timeup')) {
+        paneM.append(h('div', { class: 'card center' }, h('div', { class: 'big-emoji' }, '⏰'), h('h2', {}, 'Tiden är ute!'), h('p', {}, `Ni fick ${E.total(t)} poäng. Väntar på att Högkvarteret visar resultatet…`)), resultsCard(t));
       } else if (key.startsWith('done') || key.startsWith('ended')) {
-        const ranked = E.ranking(S.teams);
-        if (key.startsWith('ended')) paneM.append(podium(ranked));
+        const ranked = E.ranking(S.teams, !!gm.timeLimit);
+        if (key.startsWith('ended')) paneM.append(podium(ranked, !!gm.timeLimit));
         else paneM.append(h('div', { class: 'card center' }, h('div', { class: 'big-emoji' }, '🏁'), h('h2', {}, 'Alla uppdrag klara!'), h('p', {}, `Ni fick ${E.total(t)} poäng. Väntar på att Högkvarteret avslutar spelet…`)));
         paneM.append(resultsCard(t));
       } else paneM.append(h('div', { class: 'card center' }, h('div', { class: 'spinner' })));
@@ -459,7 +480,7 @@ async function playView(g) {
     if (!fromTick || paneR.dataset.k !== S.teams.map((x) => E.total(x) + x.idx).join()) {
       paneR.dataset.k = S.teams.map((x) => E.total(x) + x.idx).join();
       paneR.innerHTML = '';
-      paneR.append(rankCard(S.teams, me.teamId));
+      paneR.append(rankCard(S.teams, me.teamId, !!gm.timeLimit));
     }
   }
   render();
@@ -468,18 +489,18 @@ async function playView(g) {
 function rulesCard() {
   return h('div', { class: 'card rules' }, h('h2', {}, '📜 Regler i korthet'), h('ul', {},
     h('li', {}, 'Klara uppdraget: 3 p + upp till 3 p för snabbhet.'), h('li', {}, 'Fel svar: −1 p. Tre fel: 15 s straff och nytt uppdrag.'),
-    h('li', {}, 'Lagkamrater får 🎁 bonuskuvert.'), h('li', {}, 'Högst poäng när alla uppdrag är klara vinner!')));
+    h('li', {}, 'Lagkamrater får 🎁 bonuskuvert.'), h('li', {}, '🔗 Kedjeuppdrag har flera steg – alla måste klaras.'), h('li', {}, 'Högst poäng vinner! Har spelet tidsgräns räknas poängen när tiden är ute.')));
 }
 function resultsCard(t) {
   return h('div', { class: 'card' }, h('h2', {}, '📋 Era uppdrag'), h('div', { class: 'results' }, (t.results || []).map((r, i) => h('div', { class: 'res' },
-    h('span', {}, `${i + 1}. ${TYPES[r.type]?.emoji || ''} ${r.title}`), h('span', { class: 'stars' }, '★'.repeat(r.points) + '☆'.repeat(6 - r.points)),
+    h('span', {}, `${i + 1}. ${/^\p{L}/u.test(r.title) ? (TYPES[r.type]?.emoji || '') + ' ' : ''}${r.title}`), h('span', { class: 'stars' }, '★'.repeat(r.points) + '☆'.repeat(6 - r.points)),
     h('small', {}, `${fmtTime(r.secs)}${r.wrong ? ` · ${r.wrong} fel` : ''}${r.fails ? ` · ${r.fails} misslyckade` : ''}`)))));
 }
-function rankCard(teams, myId) {
-  const r = E.ranking(teams);
+function rankCard(teams, myId, timed = false) {
+  const r = E.ranking(teams, timed);
   return h('div', { class: 'card' }, h('h2', {}, '🏆 Ställning'), h('div', { class: 'rank-list' }, r.map((t, i) => h('div', { class: `rank-row ${t.id === myId ? 'me' : ''}`, style: { '--tc': t.color } },
     h('span', { class: 'rank' }, i + 1), h('span', { class: 'temoji' }, t.emoji), h('div', { class: 'grow' }, h('b', {}, t.name), h('div', { class: 'progress' }, h('div', { style: { width: `${t.plan ? ((t.idx || 0) / t.plan.length) * 100 : 0}%` } }))),
-    h('b', {}, `${E.total(t)} p`), t.finishedAt ? ' 🏁' : ''))), h('p', { class: 'muted small' }, 'Lag som klarat alla uppdrag rankas först. Högst poäng vinner!'));
+    h('b', {}, `${E.total(t)} p`), t.finishedAt ? ' 🏁' : ''))), h('p', { class: 'muted small' }, timed ? 'Högst poäng när tiden är ute vinner!' : 'Lag som klarat alla uppdrag rankas först. Högst poäng vinner!'));
 }
 
 // ================= STORBILD =================
@@ -491,10 +512,13 @@ async function boardView(g) {
     if (!S.game) return;
     root.innerHTML = '';
     root.append(h('div', { class: 'board-head' }, h('div', { html: LOGO }), h('h1', {}, S.game.name)));
-    if (S.game.status === 'ended') { root.append(podium(E.ranking(S.teams))); return; }
-    root.append(rankCard(S.teams, null));
+    if (S.game.status === 'ended') { root.append(podium(E.ranking(S.teams, !!S.game.timeLimit), !!S.game.timeLimit)); return; }
+    if (S.game.status === 'running' && S.game.endsAt) root.append(h('div', { class: 'center' }, h('span', { class: 'timer-left big', 'data-left': S.game.endsAt }, '')));
+    root.append(rankCard(S.teams, null, !!S.game.timeLimit));
     if (S.game.status === 'lobby') root.append(h('p', { class: 'center muted' }, 'Spelet har inte startat ännu…'));
   };
+  const bt = setInterval(() => root.querySelectorAll('[data-left]').forEach((el) => { const l = (+el.dataset.left - Date.now()) / 1000; el.textContent = `⏳ ${fmtTime(Math.max(0, l))} kvar`; el.classList.toggle('low', l < 120); }), 1000);
+  onCleanup(() => clearInterval(bt));
   [db.watchDoc(G(g), (d) => { const was = S.game?.status; S.game = d; if (was === 'running' && d.status === 'ended') confetti(200); render(); }),
     db.watchCol(`${G(g)}/teams`, (d) => { S.teams = d; render(); })].forEach(onCleanup);
 }

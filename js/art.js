@@ -76,6 +76,34 @@ const OBJ = {
       <g transform="rotate(-14)"><rect x="-24" y="-44" width="48" height="88" rx="10" fill="#1f2937" stroke="${c}" stroke-width="3"/><rect x="-18" y="-34" width="36" height="62" rx="4" fill="${c}" opacity=".5"/><circle cy="36" r="4" fill="#e5e7eb"/></g>
       <g stroke="#fff" stroke-width="4" stroke-linecap="round" fill="none" opacity=".8"><path d="M-50 -20 q-10 20 0 40"/><path d="M-64 -30 q-14 30 0 60"/><path d="M50 -20 q10 20 0 40"/><path d="M64 -30 q14 30 0 60"/></g>
     </g>`,
+  hunt: (c) => `
+    <g transform="translate(160 86)">
+      <path d="M-60 -10 h120 l-12 56 h-96z" fill="#b45309" stroke="${c}" stroke-width="3"/>
+      <path d="M-40 -10 a40 40 0 0 1 80 0" fill="none" stroke="#92400e" stroke-width="7"/>
+      <path d="M-56 6 h112 M-52 24 h104" stroke="#78350f" stroke-width="3"/>
+      <rect x="-50" y="-40" width="34" height="28" rx="4" fill="#fff" transform="rotate(-14 -33 -26)"/><rect x="-46" y="-36" width="26" height="18" fill="#60a5fa" transform="rotate(-14 -33 -26)"/>
+      <rect x="-12" y="-48" width="34" height="28" rx="4" fill="#fff" transform="rotate(6 5 -34)"/><rect x="-8" y="-44" width="26" height="18" fill="#4ade80" transform="rotate(6 5 -34)"/>
+      <rect x="22" y="-40" width="34" height="28" rx="4" fill="#fff" transform="rotate(16 39 -26)"/><rect x="26" y="-36" width="26" height="18" fill="#f472b6" transform="rotate(16 39 -26)"/>
+    </g>`,
+  sort: (c) => `
+    <g transform="translate(160 92)">
+      ${[0, 1, 2, 3].map((i) => `<rect x="${-70 + i * 38}" y="${30 - (i + 1) * 18}" width="28" height="${(i + 1) * 18}" rx="5" fill="${c}" opacity="${0.45 + i * 0.18}"/><text x="${-56 + i * 38}" y="${24 - (i + 1) * 18}" text-anchor="middle" font-size="16" font-weight="900" fill="#fff">${i + 1}</text>`).join('')}
+      <path d="M-74 44 h150" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+      <path d="M-70 -62 q70 -20 140 0" fill="none" stroke="#facc15" stroke-width="3" stroke-dasharray="5 5"/><path d="M70 -62 l-10 -6 m10 6 l-8 8" stroke="#facc15" stroke-width="3" stroke-linecap="round"/>
+    </g>`,
+  blitz: (c) => `
+    <g transform="translate(160 84)">
+      <circle cx="-48" r="30" fill="#22c55e"/><path d="M-62 0 l10 10 l20 -22" stroke="#fff" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="48" r="30" fill="#ef4444"/><path d="M36 -12 l24 24 M60 -12 l-24 24" stroke="#fff" stroke-width="7" stroke-linecap="round"/>
+      <path d="M6 -50 l-22 46 h16 l-10 44 l30 -54 h-16 l12 -36z" fill="#facc15" stroke="#fff" stroke-width="2"/>
+    </g>`,
+  chain: (c) => `
+    <g transform="translate(160 84)">
+      ${[-64, -22, 20, 62].map((x, i) => `<rect x="${x - 22}" y="-14" width="44" height="28" rx="14" fill="none" stroke="${i % 2 ? '#e5e7eb' : c}" stroke-width="8" transform="rotate(${i % 2 ? 0 : 0})"/>`).join('')}
+      <circle cx="-64" cy="-44" r="10" fill="#facc15"/><text x="-64" y="-39" text-anchor="middle" font-size="13" font-weight="900" fill="#111">1</text>
+      <circle cx="0" cy="-44" r="10" fill="#facc15"/><text x="0" y="-39" text-anchor="middle" font-size="13" font-weight="900" fill="#111">2</text>
+      <circle cx="64" cy="-44" r="10" fill="#facc15"/><text x="64" y="-39" text-anchor="middle" font-size="13" font-weight="900" fill="#111">3</text>
+    </g>`,
   bonus: (c) => `
     <g transform="translate(160 86)">
       <rect x="-60" y="-36" width="120" height="76" rx="8" fill="#fef3c7" stroke="${c}" stroke-width="3"/>

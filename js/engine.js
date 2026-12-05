@@ -17,8 +17,10 @@ export function calcPoints(m, secs, wrong) {
 }
 
 function newCur(m, startAt) {
-  return { m, startedAt: startAt, wrong: 0, status: 'active', penaltyUntil: 0, subId: null, fails: 0 };
+  return { m, startedAt: startAt, wrong: 0, status: 'active', penaltyUntil: 0, subId: null, fails: 0, step: 0, gps: null };
 }
+const cfgOf = (c) => (typeof c === 'string' ? { env: c, level: 'normal' } : { env: 'mixed', level: 'normal', ...(c || {}) });
+export const curStep = (c) => (c && c.m.type === 'chain' ? c.m.steps[c.step || 0] : c?.m);
 
 export function startPatch(team, now) {
   return { idx: 0, cur: newCur(team.plan[0], now), results: [], score: 0, bonus: team.bonus || 0, finishedAt: null, used: team.plan.map((m) => m.id) };
@@ -32,6 +34,10 @@ export function correctPatch(team, uid, now, at) {
   const c = team.cur;
   if (!c || c.m.uid !== uid || team.finishedAt) return null;
   if (isLocked(team, now)) return null;
+  // Kedjeuppdrag: gå vidare till nästa steg
+  if (c.m.type === 'chain' && (c.step || 0) < c.m.steps.length - 1) {
+    return { cur: { ...c, step: (c.step || 0) + 1, status: 'active', subId: null, gps: null }, lastStep: { at: now, step: (c.step || 0) + 1 } };
+  }
   const secs = Math.max(0, ((at || now) - c.startedAt) / 1000);
   const pts = calcPoints(c.m, secs, c.wrong);
   const res = { type: c.m.type, title: c.m.title, points: pts, secs: Math.round(secs), wrong: c.wrong, fails: c.fails || 0 };
@@ -42,18 +48,19 @@ export function correctPatch(team, uid, now, at) {
     results, idx, score: results.reduce((a, r) => a + r.points, 0),
     cur: done ? null : newCur(team.plan[idx], now),
     finishedAt: done ? now : null,
-    lastResult: { ...res, at: now },
+    lastResult: { ...res, at: now, extra: c.m.quirk?.end || null },
   };
 }
 
-export function wrongPatch(team, uid, now, env) {
+export function wrongPatch(team, uid, now, cfg) {
+  const { env, level } = cfgOf(cfg);
   const c = team.cur;
   if (!c || c.m.uid !== uid || team.finishedAt) return null;
   if (isLocked(team, now)) return null;
   const wrong = c.wrong + 1;
   if (wrong < MAX_TRIES) return { cur: { ...c, wrong, status: 'active', subId: null } };
   // Misslyckat: nytt liknande uppdrag efter 15 s straff
-  const m = generate(c.m.type, env, team.used || []);
+  const m = generate(c.m.type, env, team.used || [], level);
   const until = now + PENALTY_MS;
   return {
     cur: { ...newCur(m, until), status: 'penalty', penaltyUntil: until, fails: (c.fails || 0) + 1 },
@@ -68,10 +75,10 @@ export function pendingPatch(team, uid, subId, now) {
   return { cur: { ...c, status: 'pending', subId, submittedAt: now } };
 }
 
-export function rejectPatch(team, subId, now, env) {
+export function rejectPatch(team, subId, now, cfg) {
   const c = team.cur;
   if (!c || c.subId !== subId) return null;
-  return wrongPatch({ ...team, cur: { ...c, status: 'active' } }, c.m.uid, now, env);
+  return wrongPatch({ ...team, cur: { ...c, status: 'active' } }, c.m.uid, now, cfg);
 }
 
 export function approvePatch(team, subId, now) {
@@ -81,11 +88,16 @@ export function approvePatch(team, subId, now) {
 }
 
 // Byt uppdrag utan straff (t.ex. när GPS inte fungerar)
-export function swapPatch(team, uid, now, env) {
+export function swapPatch(team, uid, now, cfg) {
+  const { env, level } = cfgOf(cfg);
   const c = team.cur;
   if (!c || c.m.uid !== uid) return null;
   const type = ['riddle', 'cipher', 'logic', 'emoji'][Math.floor(Math.random() * 4)];
-  const m = generate(type, env, team.used || []);
+  const m = generate(type, env, team.used || [], level);
+  if (c.m.type === 'chain') {
+    const steps = [...c.m.steps]; steps[c.step || 0] = { ...m, quirk: null };
+    return { cur: { ...c, m: { ...c.m, steps }, gps: null }, used: [...(team.used || []), m.id] };
+  }
   return { cur: { ...newCur(m, c.startedAt), wrong: c.wrong, fails: c.fails || 0 }, used: [...(team.used || []), m.id] };
 }
 
@@ -103,9 +115,10 @@ export function gpsStepPatch(team, uid, step) {
 export const total = (t) => (t.score || 0) + (t.bonus || 0);
 
 // Rangordning: lag som klarat alla uppdrag först, sedan högst poäng.
-export function ranking(teams) {
+// Med tidsgräns (timed) räknas bara poängen.
+export function ranking(teams, timed = false) {
   return [...teams].sort((a, b) =>
-    (b.finishedAt ? 1 : 0) - (a.finishedAt ? 1 : 0) ||
+    (timed ? 0 : (b.finishedAt ? 1 : 0) - (a.finishedAt ? 1 : 0)) ||
     total(b) - total(a) ||
     (a.finishedAt || Infinity) - (b.finishedAt || Infinity) ||
     (b.idx || 0) - (a.idx || 0));
@@ -116,3 +129,5 @@ export const BONUS_FIRST = [60, 120];
 export const BONUS_GAP = [120, 240];
 export const randBetween = ([a, b]) => (a + Math.random() * (b - a)) * 1000;
 export function bonusPoints(m, secs) { return secs <= m.par ? 2 : 1; }
+
+export const timeUp = (game, now = Date.now()) => !!(game && game.endsAt && now >= game.endsAt);

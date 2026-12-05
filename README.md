@@ -11,7 +11,9 @@ Ett lagspel i mobilen för alla åldrar (10–70 år). Lagen löser gåtor, knä
 1. **Spelledaren** (Högkvarteret) öppnar sidan och trycker **Skapa nytt spel**.
 2. Spelledaren skapar lagen och väljer:
    - utomhus, inomhus eller båda
-   - antal uppdrag (12 ≈ 1 timme)
+   - svårighetsnivå (Lätt / Normal / Svår)
+   - antal uppdrag (6–40)
+   - om spelet ska ha tidsgräns
    - om fotobidrag ska godkännas automatiskt
 3. Varje lag har en **QR-kod för lagledaren**. Spelledaren visar den eller delar länken.
 4. **Lagledaren** skannar koden och visar sin egen QR-kod, så att **deltagarna** kan gå med.
@@ -40,6 +42,51 @@ Alla lag får **samma typer av uppdrag i samma ordning, men med olika innehåll*
 
 | Typ | Exempel |
 |---|---|
+| 🧩 Gåta | "Vad blir blötare ju mer det torkar?" (extra kluriga gåtor på Svår) |
+| 🎬 Emoji-rebus | 🦁👑 → Lejonkungen, 🍎⬇️🌳 → ordspråk, 🐰🥚🐣 → högtid |
+| 🧠 Snabbquiz | Över 100 frågor som blandar generationer |
+| 🔎 Nätjakt | "Vilket år invigdes Eiffeltornet?" (får googla) |
+| 🔐 Knäck koden | Caesarchiffer, morse, A=1, spegelalfabet, anagram, baklänges |
+| ⚙️ Hjärngympa | Talserier, emoji-matte, klockgåtor, åldersgåtor, "udda ut" |
+| 🔢 Sortera | "Från minst till störst", "äldst först", "vem kommer först/sist?" |
+| ⚡ Sant eller falskt | Blixtrunda med 5–8 påståenden |
+| 📸 Fotojakt | "Fota laget som en mänsklig pyramid", "Fota något rött med siffror på" |
+| 🧺 Fotojakt-lista | Hitta och fota 5–10 saker (Regnbågsjakten, Naturbingo, Alfabetsjakten …), sedan skickas ett collage |
+| 🎨 Rita | Rita en drake på skärmen, och Högkvarteret bedömer |
+| 📍 Spaning ute | Hemlig punkt (pil och karta), varmt/kallt, kompassuppdrag, triangelrutt (max 100 m) |
+| 🔗 Kedjeuppdrag | 2–3 steg i rad, t.ex. GPS-punkt → kodat meddelande, eller knäck koden → fota det hemliga ordet |
+| 🎮 Agentprov | Stoppa klockan på exakt 7,00 s, minnessekvens, hitta dubbelagenten, fånga spioner, huvudräkning |
+| 🤸 Rörelse | Skaka telefonen, balansera den platt, hoppa (med tryckvariant om sensor saknas) |
+
+### Samma innehåll i olika format
+Varje fråga, gåta och rebus kan visas på flera sätt:
+
+- fritt svar
+- flerval
+- **bokstavsluckor** (`K _ T T`)
+- **blandade bokstäver** som ledtråd
+- **spegelvänd text**
+- **högre/lägre**: efter ett fel svar på en sifferfråga får man veta om svaret är högre eller lägre
+
+Banken har över 600 handskrivna frågor och uppdrag. Med alla format och slumpade mallar blir det tusentals unika uppdrag.
+
+### 📢 Agentordrar
+GPS-uppdrag (och ibland andra uppdrag) får en rolig order, till exempel *"Glöm inte att ta med en diskborste!"*. När uppdraget är klart kommer avslutet: *"Diskborsten behövdes visst inte … lämna tillbaka den!"*
+
+### Svårighetsnivå och speltid
+Högkvarteret väljer **Lätt / Normal / Svår**. Nivån påverkar:
+
+- hur långa koderna är
+- hur svåra talserierna och gåtorna är
+- GPS-avstånden
+- vilka format som används
+- hur snabbt man måste vara för full snabbhetspoäng
+
+Antalet uppdrag går att välja från 6 till 40, och tidsuppskattningen räknas efter nivån.
+
+**Tidsgräns** (valfri, 15 min–2 timmar): en nedräkning syns för alla, spelet avslutas automatiskt och laget med högst poäng när tiden är ute vinner.
+
+---|---|
 | 🧩 Gåta | "Vad blir blötare ju mer det torkar?" |
 | 🎬 Emoji-rebus | 🦁👑 → Lejonkungen, 🍎⬇️🌳 → ordspråk |
 | 🧠 Snabbquiz | Flervalsfrågor som blandar generationer |
@@ -87,7 +134,7 @@ Firebase gratisnivå (Spark) ger 50 000 läsningar och 20 000 skrivningar per dy
 
 ## ✍️ Lägg till egna uppdrag
 
-All text finns i [`js/bank.js`](js/bank.js). Öppna filen på GitHub, klicka på ✏️ och lägg till rader:
+Frågor och gåtor finns i [`js/bank.js`](js/bank.js). Fotojakt-listor och agentordrar finns i [`js/bank2.js`](js/bank2.js). Öppna filen på GitHub, klicka på ✏️ och lägg till rader:
 
 ```js
 // Gåta: [fråga, [godkända svar], ledtråd]
@@ -99,8 +146,17 @@ All text finns i [`js/bank.js`](js/bank.js). Öppna filen på GitHub, klicka på
 // Nätjakt med siffersvar: [fråga, [svar], { num: värde, tol: tillåten avvikelse }]
 ['Vilket år sjönk Titanic?', ['1912'], { num: 1912, tol: 0 }],
 
-// Emoji: [emojis, kategori, [svar]]  eller  { kw: [nyckelord som alla måste finnas med] }
+// Emoji: [emojis, kategori, [svar]]  eller  { kw: [nyckelord som alla måste finnas med], full: 'hela svaret' }
 ['🦁👑', 'Film', ['lejonkungen']],
+
+// Sortera: [ordning, omvänd ordning, [saker i rätt ordning]]
+['MINST till STÖRST', 'STÖRST till MINST', ['Myra', 'Mus', 'Katt', 'Häst']],
+
+// Sant eller falskt: [påstående, true/false]
+['En bläckfisk har tre hjärtan.', true],
+
+// Agentorder (bank2.js): { start: 'visas när uppdraget börjar', end: 'visas när det är klart' }
+{ start: 'Ta med en sked. Ni kommer att behöva den. Kanske. 🥄', end: 'Lägg tillbaka skeden i lådan!' },
 ```
 
 Svarskontrollen tål små stavfel, stor/liten bokstav och å/ä/ö skrivet som a/o.
@@ -123,8 +179,9 @@ python3 -m http.server 8000
 |---|---|
 | `js/app.js` | Vyer: start, Högkvarteret, anslut, spela, storbild |
 | `js/engine.js` | Poängregler, försök, straff, rangordning |
-| `js/missions.js` | Uppdragsgenerator och planering |
-| `js/bank.js` | Uppdragsbanken (frågor, gåtor, fotouppdrag …) |
+| `js/missions.js` | Uppdragsgenerator, format, nivåer och planering |
+| `js/bank.js` | Uppdragsbanken (frågor, gåtor, fotouppdrag, sortering, sant/falskt …) |
+| `js/bank2.js` | Fotojakt-listor och agentordrar |
 | `js/play.js` | Visning av uppdrag och svarsinmatning |
 | `js/geo.js` | GPS-uppdragen |
 | `js/games.js` | Minispel och rörelseprov |

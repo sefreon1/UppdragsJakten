@@ -29,7 +29,7 @@ export function gameMission(m, ctx) {
         const s = (performance.now() - t0) / 1000, diff = s - m.check.target;
         disp.textContent = s.toFixed(2).replace('.', ',');
         btn.disabled = true;
-        if (Math.abs(diff) <= 0.4) later(win, 700);
+        if (Math.abs(diff) <= (m.check.tol || 0.4)) later(win, 700);
         else later(() => lose(`${Math.abs(diff).toFixed(2).replace('.', ',')} s för ${diff > 0 ? 'sent' : 'tidigt'}!`), 900);
       }
     };
@@ -61,7 +61,7 @@ export function gameMission(m, ctx) {
   if (v === 'findodd') {
     const [a, b] = LOOKALIKE[ri(0, LOOKALIKE.length - 1)];
     const n = 42, odd = ri(0, n - 1);
-    let left = 25;
+    let left = m.check.secs || 25;
     const clock = h('div', { class: 'game-clock' }, `⏱️ ${left}`);
     const grid = h('div', { class: 'odd-grid' }, Array.from({ length: n }, (_, i) => h('button', { class: 'odd-cell', onclick: (e) => {
       if (i === odd) { e.target.classList.add('found'); later(win, 500); }
@@ -91,25 +91,26 @@ export function gameMission(m, ctx) {
   }
 
   if (v === 'mathrace') {
-    const qs = Array.from({ length: 6 }, () => {
-      const op = ['+', '−', '×'][ri(0, 2)];
-      if (op === '+') { const a = ri(5, 60), b = ri(5, 40); return [`${a} + ${b}`, a + b]; }
-      if (op === '−') { const a = ri(20, 90), b = ri(3, a - 1); return [`${a} − ${b}`, a - b]; }
-      const a = ri(2, 10), b = ri(2, 10); return [`${a} × ${b}`, a * b];
+    const N = m.check.count || 6, E = m.check.easy, H = m.check.hard;
+    const qs = Array.from({ length: N }, () => {
+      const op = E ? ['+', '−'][ri(0, 1)] : ['+', '−', '×'][ri(0, 2)];
+      if (op === '+') { const a = ri(5, E ? 30 : H ? 120 : 60), b = ri(5, E ? 20 : H ? 90 : 40); return [`${a} + ${b}`, a + b]; }
+      if (op === '−') { const a = ri(20, E ? 50 : H ? 150 : 90), b = ri(3, a - 1); return [`${a} − ${b}`, a - b]; }
+      const a = ri(2, H ? 15 : 10), b = ri(2, H ? 12 : 10); return [`${a} × ${b}`, a * b];
     });
-    let i = 0, left = 40;
-    const clock = h('div', { class: 'game-clock' }, `⏱️ ${left}   1 / 6`);
+    let i = 0, left = m.check.secs || 40;
+    const clock = h('div', { class: 'game-clock' }, `⏱️ ${left}   1 / ${N}`);
     const q = h('div', { class: 'big-q' }, qs[0][0] + ' = ?');
     const inp = h('input', { class: 'answer', inputmode: 'numeric', autocomplete: 'off', placeholder: 'Svar' });
     const go = () => {
       if (parseInt(inp.value, 10) === qs[i][1]) {
         sfx.tap(); i++; inp.value = '';
         if (i === qs.length) return win();
-        q.textContent = qs[i][0] + ' = ?'; clock.textContent = `⏱️ ${left}   ${i + 1} / 6`;
+        q.textContent = qs[i][0] + ' = ?'; clock.textContent = `⏱️ ${left}   ${i + 1} / ${N}`;
       } else { inp.classList.add('shake'); setTimeout(() => inp.classList.remove('shake'), 400); }
     };
     inp.onkeydown = (e) => { if (e.key === 'Enter') go(); };
-    every(() => { left--; clock.textContent = `⏱️ ${left}   ${i + 1} / 6`; if (left <= 0) lose('Tiden tog slut!'); }, 1000);
+    every(() => { left--; clock.textContent = `⏱️ ${left}   ${i + 1} / ${N}`; if (left <= 0) lose('Tiden tog slut!'); }, 1000);
     box.append(clock, q, inp, h('button', { class: 'btn big', onclick: go }, 'OK'));
     later(() => inp.focus(), 100);
   }
