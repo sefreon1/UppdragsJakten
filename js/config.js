@@ -7,10 +7,10 @@
 //  spela från olika telefoner).
 // ===========================================================
 export const firebaseConfig = {
-  apiKey: "",
-  authDomain: "",
-  projectId: "",
-  storageBucket: "",
-  messagingSenderId: "",
-  appId: ""
+  apiKey: "AIzaSyAERuU120ZxCetv5vq-jmaiznUX29J7wT0",
+  authDomain: "uppdragsjakten.firebaseapp.com",
+  projectId: "uppdragsjakten",
+  storageBucket: "uppdragsjakten.firebasestorage.app",
+  messagingSenderId: "926535126420",
+  appId: "1:926535126420:web:23986a55617fbf7fb45381"
 };
