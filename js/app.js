@@ -14,6 +14,7 @@ const G = (g) => `games/${g}`;
 const meKey = (g) => `uj-me-${g}`;
 const getMe = (g) => { try { return JSON.parse(localStorage.getItem(meKey(g))); } catch { return null; } };
 const adminGames = () => { try { return JSON.parse(localStorage.getItem('uj-admin-games')) || []; } catch { return []; } };
+const teamLevel = (t, gm) => (t && t.level) || (gm && gm.level) || 'normal';
 const ENV_LABEL = { mixed: '🌳🏠 Både ute och inne', outdoor: '🌳 Utomhus', indoor: '🏠 Inomhus' };
 
 function demoBanner() {
@@ -61,7 +62,7 @@ function homeView() {
         h('li', {}, 'Varje fel försök kostar 1 poäng. Efter 3 fel: 15 sekunders straff och ett nytt liknande uppdrag.'),
         h('li', {}, 'Lagets övriga agenter får hemliga bonuskuvert med extrapoäng.'),
         h('li', {}, 'Vinner gör laget som klarar alla uppdrag med HÖGST poäng – inte snabbast!'),
-        h('li', {}, 'Spelledaren väljer svårighetsnivå, antal uppdrag och om spelet ska ha tidsgräns.'))),
+        h('li', {}, 'Spelledaren väljer svårighetsnivå (även olika för olika lag), antal uppdrag och om spelet ska ha tidsgräns.'))),
     h('footer', {}, 'UppdragsJakten · öppen källkod på GitHub')));
 }
 
@@ -121,7 +122,8 @@ async function adminView(g, key) {
     const empty = S.teams.filter((t) => !S.players.some((p) => p.teamId === t.id));
     if (empty.length && !confirm(`${empty.map((t) => t.name).join(', ')} har inga spelare ännu. Starta ändå?`)) return;
     const types = planTypes(S.game.count, S.game.env, uid(6));
-    const plans = planMissions(types, S.teams.length, S.game.env, S.game.level || 'normal');
+    const plans = planMissions(types, S.teams.length, S.game.env, S.teams.map((t) => teamLevel(t, S.game)));
+    await Promise.all(S.teams.map((t) => db.update(`${G(g)}/teams/${t.id}`, { level: teamLevel(t, S.game) })));
     const now = Date.now() + 3000;
     await Promise.all(S.teams.map((t, i) => db.update(`${G(g)}/teams/${t.id}`, { plan: plans[i], ...E.startPatch({ ...t, plan: plans[i] }, now) })));
     await db.update(G(g), { status: 'running', startedAt: now, types, endsAt: S.game.timeLimit ? now + S.game.timeLimit * 60000 : null });
@@ -141,7 +143,7 @@ async function adminView(g, key) {
       });
       if (pts) await db.tx(`${G(g)}/teams/${s.teamId}`, (t) => ({ bonus: (t.bonus || 0) + pts }));
     } else {
-      await db.tx(`${G(g)}/teams/${s.teamId}`, (t) => (ok ? E.approvePatch(t, s.id, now) : E.rejectPatch(t, s.id, now, { env: S.game.env, level: S.game.level })));
+      await db.tx(`${G(g)}/teams/${s.teamId}`, (t) => (ok ? E.approvePatch(t, s.id, now) : E.rejectPatch(t, s.id, now, { env: S.game.env, level: teamLevel(t, S.game) })));
     }
   }
 
@@ -201,8 +203,13 @@ async function adminView(g, key) {
         const prog = t.plan ? (t.idx || 0) / t.plan.length : 0;
         return h('div', { class: 'team-card', style: { '--tc': t.color } },
           h('div', { class: 'team-top' }, st !== 'lobby' ? h('span', { class: 'rank' }, `${i + 1}`) : null, h('span', { class: 'temoji' }, t.emoji), h('b', {}, t.name),
+            st !== 'lobby' && t.level && t.level !== (gm.level || 'normal') ? h('span', { class: 'chip' }, LEVELS[t.level].label) : null,
             st !== 'lobby' ? h('span', { class: 'tscore' }, `${E.total(t)} p`, t.bonus ? h('small', {}, ` (varav 🎁${t.bonus})`) : '') : null),
           h('div', { class: 'members' }, pl.length ? pl.map((p) => h('span', { class: 'member' }, `${p.avatar || '🙂'} ${p.name}${p.isLeader ? ' ⭐' : ''}`)) : h('span', { class: 'muted' }, 'Inga spelare ännu')),
+          st === 'lobby' ? h('label', { class: 'team-level' }, 'Nivå för laget',
+            h('select', { onchange: (e) => db.update(`${G(g)}/teams/${t.id}`, { level: e.target.value || null }) },
+              h('option', { value: '', selected: !t.level }, `Samma som spelet (${LEVELS[gm.level || 'normal'].label})`),
+              Object.entries(LEVELS).map(([k, v]) => h('option', { value: k, selected: t.level === k }, v.label)))) : null,
           st !== 'lobby' && t.plan ? h('div', { class: 'progress' }, h('div', { style: { width: `${prog * 100}%` } })) : null,
           st === 'running' && c ? h('div', { class: 'cur-line' }, `${TYPES[c.m.type]?.emoji} ${t.idx + 1}/${t.plan.length}: ${c.m.title} `,
             c.status === 'pending' ? h('span', { class: 'chip warn' }, 'väntar på dig') : E.isLocked(t, Date.now()) ? h('span', { class: 'chip bad' }, 'straff') : h('span', { class: 'chip', 'data-since': c.startedAt }, ''),
@@ -305,7 +312,7 @@ async function playView(g) {
 
   // ---- åtgärder (huvuduppdrag)
   const env = () => S.game?.env || 'mixed';
-  const cfg = () => ({ env: env(), level: S.game?.level || 'normal' });
+  const cfg = () => ({ env: env(), level: teamLevel(team(), S.game) });
   const blocked = () => { if (E.timeUp(S.game)) { toast('⏰ Tiden är ute!', 'warn'); return true; } return false; };
   const ctxFor = (m) => ({
     getCur: () => team()?.cur,
@@ -348,7 +355,7 @@ async function playView(g) {
   });
 
   async function openBonus() {
-    const m = generateBonus(env(), S.me?.bonusUsed || [], S.game?.level || 'normal');
+    const m = generateBonus(env(), S.me?.bonusUsed || [], teamLevel(team(), S.game));
     await db.tx(mePath, (p) => (p.bonus ? null : { bonus: { m, openedAt: Date.now(), status: 'open' }, bonusUsed: [...(p.bonusUsed || []), m.id].slice(-60) }));
   }
 
@@ -422,7 +429,7 @@ async function playView(g) {
       missionKey = key; missionEl?.destroy?.(); missionEl = null; paneM.innerHTML = '';
       if (key.startsWith('lobby')) {
         const url = link('join', g, t.id);
-        paneM.append(h('div', { class: 'card center' }, h('div', { class: 'big-emoji pulse' }, '🕵️'), h('h2', {}, 'Väntar på att Högkvarteret startar spelet…'),
+        paneM.append(h('div', { class: 'card center' }, h('div', { class: 'big-emoji pulse' }, '🕵️'), h('h2', {}, 'Väntar på att Högkvarteret startar spelet…'), h('p', { class: 'muted' }, `Er nivå: ${LEVELS[teamLevel(t, gm)].label}`),
           h('div', { class: 'members' }, teamPlayers().map((p) => h('span', { class: 'member' }, `${p.avatar} ${p.name}${p.isLeader ? ' ⭐' : ''}`)))),
         S.me.isLeader ? h('div', { class: 'card center' }, h('h2', {}, '➕ Bjud in fler agenter'), h('p', {}, 'Låt lagkamraterna skanna koden med mobilkameran:'), h('div', { class: 'qr', html: qrSvg(url, 260) }),
           h('button', { class: 'btn', onclick: () => share(url, `Gå med i ${t.name} – UppdragsJakten`) }, '📤 Dela länk')) : null,

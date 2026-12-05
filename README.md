@@ -82,6 +82,8 @@ Högkvarteret väljer **Lätt / Normal / Svår**. Nivån påverkar:
 - vilka format som används
 - hur snabbt man måste vara för full snabbhetspoäng
 
+**Olika nivå per lag:** i väntrummet kan Högkvarteret ge varje lag en egen nivå, till exempel Lätt för barnlaget och Svår för vuxenlaget. Alla lag får fortfarande samma typer av uppdrag i samma ordning. Med en lägre nivå blir uppdragen enklare och det tar längre tid innan snabbhetspoängen minskar, så nivån fungerar som ett handikapp.
+
 Antalet uppdrag går att välja från 6 till 40, och tidsuppskattningen räknas efter nivån.
 
 **Tidsgräns** (valfri, 15 min–2 timmar): en nedräkning syns för alla, spelet avslutas automatiskt och laget med högst poäng när tiden är ute vinner.

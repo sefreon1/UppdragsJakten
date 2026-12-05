@@ -353,11 +353,13 @@ export function planTypes(count, env, seed) {
 }
 
 // Bygg uppdrag för alla lag: samma typer, olika innehåll
+// level kan vara en nivå för alla lag, eller en lista med en nivå per lag
 export function planMissions(types, teamCount, env, level = 'normal') {
   const used = [];
   const out = [];
   for (let t = 0; t < teamCount; t++) {
-    const list = types.map((ty) => { const m = generate(ty, env, used, level); used.push(m.id); return m; });
+    const lv = Array.isArray(level) ? level[t] || 'normal' : level;
+    const list = types.map((ty) => { const m = generate(ty, env, used, lv); used.push(m.id); return m; });
     out.push(list);
   }
   return out;
