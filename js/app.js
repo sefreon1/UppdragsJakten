@@ -121,7 +121,8 @@ async function adminView(g, key) {
     if (!S.teams.length) return toast('Skapa minst ett lag först!', 'warn');
     const empty = S.teams.filter((t) => !S.players.some((p) => p.teamId === t.id));
     if (empty.length && !confirm(`${empty.map((t) => t.name).join(', ')} har inga spelare ännu. Starta ändå?`)) return;
-    const types = planTypes(S.game.count, S.game.env, uid(6));
+    const count = S.game.timeLimit ? Math.min(90, Math.max(20, Math.ceil(S.game.timeLimit * 1.5))) : S.game.count;
+    const types = planTypes(count, S.game.env, uid(6));
     const plans = planMissions(types, S.teams.length, S.game.env, S.teams.map((t) => teamLevel(t, S.game)));
     await Promise.all(S.teams.map((t) => db.update(`${G(g)}/teams/${t.id}`, { level: teamLevel(t, S.game) })));
     const now = Date.now() + 3000;
@@ -173,11 +174,16 @@ async function adminView(g, key) {
       root.append(h('div', { class: 'card' }, h('h2', {}, '⚙️ Inställningar'),
         h('label', {}, 'Var spelar ni?', sel('env', Object.entries(ENV_LABEL))),
         h('label', {}, 'Svårighetsnivå', sel('level', Object.entries(LEVELS).map(([k, v]) => [k, `${v.label}${k === 'easy' ? ' – barn och nybörjare' : k === 'hard' ? ' – för vana agenter' : ' – blandade åldrar'}`]))),
-        h('label', {}, 'Antal uppdrag per lag', sel('count', [6, 10, 15, 20, 25, 30, 40].map((n) => [n, `${n} uppdrag (ca ${estimateMinutes(n, gm.level)} min)`]))),
-        h('label', {}, 'Tidsgräns', sel('timeLimit', [[0, 'Ingen – spela tills alla lag är klara'], [15, '15 minuter'], [20, '20 minuter'], [30, '30 minuter'], [45, '45 minuter'], [60, '1 timme'], [90, '1,5 timme'], [120, '2 timmar']])),
+        h('label', {}, 'Hur ska spelet sluta?'),
+        h('div', { class: 'mode-pick' },
+          h('button', { class: `mode ${!gm.timeLimit ? 'on' : ''}`, onclick: () => db.update(G(g), { timeLimit: 0 }) }, h('b', {}, '🎯 Antal uppdrag'), h('small', {}, 'Klart när alla uppdrag är lösta')),
+          h('button', { class: `mode ${gm.timeLimit ? 'on' : ''}`, onclick: () => db.update(G(g), { timeLimit: gm.timeLimit || 60 }) }, h('b', {}, '⏳ Speltid'), h('small', {}, 'Klart när tiden är ute'))),
+        !gm.timeLimit
+          ? h('label', {}, 'Antal uppdrag per lag', sel('count', [6, 10, 15, 20, 25, 30, 40].map((n) => [n, `${n} uppdrag (ca ${estimateMinutes(n, gm.level)} min)`])))
+          : h('label', {}, 'Speltid', sel('timeLimit', [[15, '15 minuter'], [20, '20 minuter'], [30, '30 minuter'], [45, '45 minuter'], [60, '1 timme'], [90, '1,5 timme'], [120, '2 timmar']])),
         h('p', { class: 'est' }, gm.timeLimit
-          ? `⏳ Spelet slutar efter ${gm.timeLimit} min – högst poäng vinner. ${estimateMinutes(gm.count, gm.level) < gm.timeLimit ? '💡 Tips: välj fler uppdrag än lagen hinner, så att ingen blir klar för tidigt.' : 'Lagen hinner troligen inte alla uppdrag – bra!'}`
-          : `⏱️ Uppskattad speltid: ca ${estimateMinutes(gm.count, gm.level)} minuter (snabba lag kan vara klara tidigare).`),
+          ? `⏳ Spelet slutar automatiskt efter ${gm.timeLimit} minuter. Lagen får så många uppdrag att ingen hinner ta slut på dem – högst poäng när tiden är ute vinner.`
+          : `⏱️ Uppskattad speltid: ca ${estimateMinutes(gm.count, gm.level)} minuter. Laget som klarar alla uppdrag med högst poäng vinner.`),
         h('label', {}, 'Fotobidrag', sel('autoApprove', [[0, 'Jag godkänner alla själv'], [45, 'Godkänn automatiskt efter 45 s'], [90, 'Godkänn automatiskt efter 90 s']]))));
     }
 
@@ -211,7 +217,7 @@ async function adminView(g, key) {
               h('option', { value: '', selected: !t.level }, `Samma som spelet (${LEVELS[gm.level || 'normal'].label})`),
               Object.entries(LEVELS).map(([k, v]) => h('option', { value: k, selected: t.level === k }, v.label)))) : null,
           st !== 'lobby' && t.plan ? h('div', { class: 'progress' }, h('div', { style: { width: `${prog * 100}%` } })) : null,
-          st === 'running' && c ? h('div', { class: 'cur-line' }, `${TYPES[c.m.type]?.emoji} ${t.idx + 1}/${t.plan.length}: ${c.m.title} `,
+          st === 'running' && c ? h('div', { class: 'cur-line' }, `${TYPES[c.m.type]?.emoji} ${t.idx + 1}${gm.timeLimit ? '' : `/${t.plan.length}`}: ${c.m.title} `,
             c.status === 'pending' ? h('span', { class: 'chip warn' }, 'väntar på dig') : E.isLocked(t, Date.now()) ? h('span', { class: 'chip bad' }, 'straff') : h('span', { class: 'chip', 'data-since': c.startedAt }, ''),
             c.wrong ? h('span', { class: 'chip bad' }, `${c.wrong} fel`) : null) : null,
           t.finishedAt ? h('div', { class: 'cur-line' }, '🏁 Alla uppdrag klara!') : null,
@@ -239,7 +245,7 @@ function podium(ranked, timed = false) {
       return h('div', { class: `pod p${place}`, style: { '--tc': t.color } }, h('div', { class: 'pod-emoji' }, t.emoji), h('b', {}, t.name), h('div', {}, `${E.total(t)} p`), h('div', { class: 'pod-block' }, ['🥇', '🥈', '🥉'][place - 1]));
     })),
     timed ? h('p', { class: 'muted' }, '⏰ Tiden är ute – högst poäng vinner!') : ranked.length && !ranked[0].finishedAt ? h('p', { class: 'muted' }, 'Inget lag hann klara alla uppdrag – högst poäng vinner.') : null,
-    h('ol', { class: 'final-list' }, ranked.map((t) => h('li', {}, `${t.emoji} ${t.name} – ${E.total(t)} p `, h('small', {}, `(${t.score || 0} + 🎁${t.bonus || 0}, ${(t.results || []).length}/${t.plan?.length || 0} uppdrag${t.finishedAt ? ' ✅' : ''})`)))));
+    h('ol', { class: 'final-list' }, ranked.map((t) => h('li', {}, `${t.emoji} ${t.name} – ${E.total(t)} p `, h('small', {}, `(${t.score || 0} + 🎁${t.bonus || 0}, ${(t.results || []).length}${timed ? '' : `/${t.plan?.length || 0}`} uppdrag${t.finishedAt ? ' ✅' : ''})`)))));
 }
 
 // ================= ANSLUT =================
@@ -443,7 +449,7 @@ async function playView(g) {
         sfx.tick();
       } else if (key.startsWith('m|')) {
         const c = t.cur;
-        missionEl = renderMission(c.m, ctxFor(c.m), { wrong: c.wrong, number: t.idx + 1, total: t.plan.length, pending: c.status === 'pending', step: c.step || 0 });
+        missionEl = renderMission(c.m, ctxFor(c.m), { wrong: c.wrong, number: t.idx + 1, total: gm.timeLimit ? null : t.plan.length, pending: c.status === 'pending', step: c.step || 0 });
         const timer = h('div', { class: 'mission-timer' });
         paneM.append(timer, missionEl);
       } else if (key.startsWith('timeup')) {

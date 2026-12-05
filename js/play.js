@@ -16,7 +16,7 @@ export function renderMission(m, ctx, opts = {}) {
   const card = h('div', { class: 'mission', style: { '--accent': chain ? TYPES.chain.color : t.color } });
   card.append(h('div', { class: 'art-wrap', html: art(m.bonus ? 'bonus' : chain ? 'chain' : m.type, m.uid, chain ? TYPES.chain.color : t.color) },
     h('div', { class: 'badge' }, chain ? `🔗 Steg ${chain.step + 1}/${chain.total} · ${t.emoji}` : `${t.emoji} ${m.bonus ? 'Bonus' : t.label}`),
-    number ? h('div', { class: 'badge right' }, `Uppdrag ${number}/${total}`) : null));
+    number ? h('div', { class: 'badge right' }, `Uppdrag ${number}${total ? `/${total}` : ''}`) : null));
   const body = h('div', { class: 'mission-body' });
   card.append(body);
   if (chain) {

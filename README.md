@@ -12,8 +12,7 @@ Ett lagspel i mobilen för alla åldrar (10–70 år). Lagen löser gåtor, knä
 2. Spelledaren skapar lagen och väljer:
    - utomhus, inomhus eller båda
    - svårighetsnivå (Lätt / Normal / Svår)
-   - antal uppdrag (6–40)
-   - om spelet ska ha tidsgräns
+   - hur spelet ska sluta – **antingen** 🎯 *Antal uppdrag* (6–40, klart när alla är lösta) **eller** ⏳ *Speltid* (15 min–2 timmar, klart när tiden är ute)
    - om fotobidrag ska godkännas automatiskt
 3. Varje lag har en **QR-kod för lagledaren**. Spelledaren visar den eller delar länken.
 4. **Lagledaren** skannar koden och visar sin egen QR-kod, så att **deltagarna** kan gå med.
@@ -86,7 +85,7 @@ Högkvarteret väljer **Lätt / Normal / Svår**. Nivån påverkar:
 
 Antalet uppdrag går att välja från 6 till 40, och tidsuppskattningen räknas efter nivån.
 
-**Tidsgräns** (valfri, 15 min–2 timmar): en nedräkning syns för alla, spelet avslutas automatiskt och laget med högst poäng när tiden är ute vinner.
+**Speltid** (alternativ till antal uppdrag, 15 min–2 timmar): en nedräkning syns för alla, lagen får så många uppdrag att ingen hinner ta slut på dem, spelet avslutas automatiskt och laget med högst poäng när tiden är ute vinner.
 
 ---|---|
 | 🧩 Gåta | "Vad blir blötare ju mer det torkar?" |
