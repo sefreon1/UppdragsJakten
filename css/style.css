@@ -261,3 +261,4 @@ img.full { max-width: 100%; max-height: 80vh; display: block; margin: auto; bord
 .rej-cell img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; } .rej-cell span { display: block; font-size: .8rem; padding: 4px; }
 .rej-cell.on { border-color: #ef4444; } .rej-cell.on::after { content: '❌'; position: absolute; top: 4px; right: 4px; font-size: 1.4rem; }
 .rej-one { width: 100%; border-radius: 12px; }
+.tname { cursor: pointer; } .edit-ic { font-size: .8em; opacity: .7; }

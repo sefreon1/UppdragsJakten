@@ -249,6 +249,13 @@ async function adminView(g, key) {
     }
   }
 
+  function renameTeam(t) {
+    const n = prompt('Nytt namn på laget:', t.name);
+    if (n === null) return;
+    const name = n.trim().slice(0, 30);
+    if (!name) return toast('Namnet kan inte vara tomt', 'warn');
+    if (name !== t.name) db.update(`${G(g)}/teams/${t.id}`, { name }).then(() => toast(`✏️ Laget heter nu ${name}`));
+  }
   function teamQR(t) {
     const url = link('lead', g, t.id, t.leaderToken);
     modal(h('div', { class: 'qr-modal' }, h('h2', {}, `${t.emoji} ${t.name}`), h('p', {}, 'Lagledaren skannar den här koden. Spelar någon ensam skannar hen själv koden och är sin egen lagledare.'),
@@ -345,7 +352,7 @@ async function adminView(g, key) {
         const c = t.cur;
         const prog = t.plan ? (t.idx || 0) / t.plan.length : 0;
         return h('div', { class: 'team-card', style: { '--tc': t.color } },
-          h('div', { class: 'team-top' }, st !== 'lobby' ? h('span', { class: 'rank' }, `${i + 1}`) : null, h('span', { class: 'temoji' }, t.emoji), h('b', {}, t.name),
+          h('div', { class: 'team-top' }, st !== 'lobby' ? h('span', { class: 'rank' }, `${i + 1}`) : null, h('span', { class: 'temoji' }, t.emoji), h('b', { class: 'tname', title: 'Byt namn', onclick: () => renameTeam(t) }, t.name, h('span', { class: 'edit-ic' }, ' ✏️')),
             st !== 'lobby' && t.level && t.level !== (gm.level || 'normal') ? h('span', { class: 'chip' }, LEVELS[t.level].label) : null,
             st !== 'lobby' ? h('span', { class: 'tscore' }, `${E.total(t)} p`, t.bonus ? h('small', {}, ` (varav 🎁${t.bonus})`) : '') : null),
           h('div', { class: 'members' }, pl.length ? pl.map((p) => h('span', { class: 'member' }, `${p.avatar || '🙂'} ${p.name}${p.isLeader ? ' ⭐' : ''}`)) : h('span', { class: 'muted' }, 'Inga spelare ännu')),
