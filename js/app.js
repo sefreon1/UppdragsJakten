@@ -336,7 +336,7 @@ async function adminView(g, key) {
         h('div', { class: 'subs' }, pend.map((s) => {
           const t = S.teams.find((x) => x.id === s.teamId) || {};
           return h('div', { class: 'sub' }, h('img', { src: s.img, alt: 'bidrag', onclick: () => modal(h('img', { src: s.img, class: 'full' }), { wide: true }) }),
-            h('div', { class: 'sub-info' }, h('b', {}, `${t.emoji || ''} ${t.name || '?'}`, s.bonus ? ' · 🎁 bonus' : ''), h('small', {}, `av ${s.playerName}`), h('p', {}, s.prompt)),
+            h('div', { class: 'sub-info' }, h('b', {}, `${t.emoji || ''} ${t.name || '?'}`, s.bonus ? ' · 🎁 bonus' : ''), h('small', {}, `av ${s.playerName}`), h('p', {}, s.prompt), s.answer ? h('p', { class: 'sub-answer' }, `🧮 Lagets svar: ${s.answer}`) : null),
             h('div', { class: 'row' }, h('button', { class: 'btn ok', onclick: () => decide(s, true) }, '✅ Godkänn'), h('button', { class: 'btn danger', onclick: () => rejectDialog(s) }, '❌ Neka')));
         }))));
     }
@@ -504,7 +504,7 @@ async function playView(g) {
   const blocked = () => { if (E.timeUp(S.game)) { toast('⏰ Tiden är ute!', 'warn'); return true; } return false; };
   const ctxFor = (m) => ({
     getCur: () => team()?.cur,
-    correct: () => !blocked() && db.tx(teamPath, (t) => E.correctPatch(t, m.uid, Date.now())),
+    correct: (deduct = 0) => !blocked() && db.tx(teamPath, (t) => E.correctPatch(t, m.uid, Date.now(), undefined, deduct)),
     wrong: async () => {
       if (blocked()) return;
       const p = await db.tx(teamPath, (t) => E.wrongPatch(t, m.uid, Date.now(), cfg()));

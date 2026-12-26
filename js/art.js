@@ -104,6 +104,39 @@ const OBJ = {
       <circle cx="0" cy="-44" r="10" fill="#facc15"/><text x="0" y="-39" text-anchor="middle" font-size="13" font-weight="900" fill="#111">2</text>
       <circle cx="64" cy="-44" r="10" fill="#facc15"/><text x="64" y="-39" text-anchor="middle" font-size="13" font-weight="900" fill="#111">3</text>
     </g>`,
+  listen: (c) => `
+    <g transform="translate(160 86)">
+      <path d="M-46 30 V-6 A46 46 0 0 1 46 -6 V30" fill="none" stroke="${c}" stroke-width="10" stroke-linecap="round"/>
+      <rect x="-60" y="4" width="26" height="42" rx="10" fill="#e5e7eb"/><rect x="34" y="4" width="26" height="42" rx="10" fill="#e5e7eb"/>
+      <path d="M78 0 q12 20 0 40 M92 -8 q20 28 0 56" fill="none" stroke="${c}" stroke-width="4" opacity=".8"/>
+      <path d="M-78 0 q-12 20 0 40 M-92 -8 q-20 28 0 56" fill="none" stroke="${c}" stroke-width="4" opacity=".8"/>
+      <text x="0" y="-36" text-anchor="middle" font-size="22" fill="#fff">♪ ♫</text>
+    </g>`,
+  estimate: (c) => `
+    <g transform="translate(160 90)">
+      <rect x="-110" y="-14" width="220" height="30" rx="6" fill="${c}"/>
+      ${Array.from({ length: 23 }, (_, i) => `<line x1="${-104 + i * 9.4}" y1="-14" x2="${-104 + i * 9.4}" y2="${i % 5 ? -4 : 4}" stroke="#1f2937" stroke-width="2"/>`).join('')}
+      <circle cx="30" cy="-44" r="16" fill="#fff"/><text x="30" y="-37" text-anchor="middle" font-size="20" font-weight="900" fill="#111">?</text>
+      <path d="M30 -28 L30 -16" stroke="#fff" stroke-width="3"/>
+    </g>`,
+  recall: (c) => `
+    <g transform="translate(160 88)">
+      <path d="M0 -40 C-30 -52 -70 -48 -84 -40 V40 C-70 32 -30 30 0 42 Z" fill="#e5e7eb"/><path d="M0 -40 C30 -52 70 -48 84 -40 V40 C70 32 30 30 0 42 Z" fill="#f8fafc"/>
+      ${[-26, -12, 2, 16].map((y) => `<line x1="-70" y1="${y}" x2="-14" y2="${y - 2}" stroke="${c}" stroke-width="3"/><line x1="14" y1="${y - 2}" x2="70" y2="${y}" stroke="${c}" stroke-width="3"/>`).join('')}
+      <circle cx="0" cy="-56" r="13" fill="#facc15"/><text x="0" y="-51" text-anchor="middle" font-size="14">🧠</text>
+    </g>`,
+  pic: (c) => `
+    <g transform="translate(160 86)">
+      <rect x="-98" y="-44" width="86" height="80" rx="8" fill="#0f172a" stroke="${c}" stroke-width="4"/><rect x="12" y="-44" width="86" height="80" rx="8" fill="#0f172a" stroke="${c}" stroke-width="4"/>
+      <circle cx="-70" cy="-16" r="12" fill="#facc15"/><circle cx="40" cy="-16" r="12" fill="#facc15"/>
+      <path d="M-94 30 L-64 0 L-40 22 L-24 8 L-16 30 Z" fill="${c}"/><path d="M16 30 L46 0 L70 22 L86 6 L94 30 Z" fill="${c}"/>
+      <circle cx="86" cy="6" r="14" fill="none" stroke="#ef4444" stroke-width="4"/>
+    </g>`,
+  count: (c) => `
+    <g transform="translate(160 88)">
+      <rect x="-72" y="-46" width="144" height="92" rx="10" fill="#7c2d12" stroke="${c}" stroke-width="4"/>
+      ${[-26, -2, 22].map((y, r) => `<line x1="-60" y1="${y}" x2="60" y2="${y}" stroke="#e5e7eb" stroke-width="2"/>${Array.from({ length: 5 }, (_, i) => `<circle cx="${(i < 2 + r ? -50 : -10) + i * 13}" cy="${y}" r="7" fill="${['#ef4444', '#facc15', '#4ade80'][r]}"/>`).join('')}`).join('')}
+    </g>`,
   bonus: (c) => `
     <g transform="translate(160 86)">
       <rect x="-60" y="-36" width="120" height="76" rx="8" fill="#fef3c7" stroke="${c}" stroke-width="3"/>

@@ -3,6 +3,7 @@
 // blandade bokstäver, spegelvänt, högre/lägre …) och på tre SVÅRIGHETSNIVÅER.
 import * as B from './bank.js';
 import { HUNTS, GPS_QUIRKS, OTHER_QUIRKS } from './bank2.js';
+import * as B3 from './bank3.js';
 
 export const TYPES = {
   riddle: { label: 'Gåta', emoji: '🧩', color: '#a78bfa', par: 60 },
@@ -20,6 +21,11 @@ export const TYPES = {
   sort: { label: 'Sortera', emoji: '🔢', color: '#38bdf8', par: 45 },
   blitz: { label: 'Sant eller falskt', emoji: '⚡', color: '#fb7185', par: 60 },
   chain: { label: 'Kedjeuppdrag', emoji: '🔗', color: '#e879f9', par: 300 },
+  listen: { label: 'Lyssna', emoji: '🎧', color: '#f9a8d4', par: 50 },
+  estimate: { label: 'Uppskatta', emoji: '📏', color: '#fdba74', par: 45 },
+  recall: { label: 'Läs och minns', emoji: '📖', color: '#93c5fd', par: 50 },
+  pic: { label: 'Bildgåta', emoji: '🖼️', color: '#a3e635', par: 50 },
+  count: { label: 'Räkna', emoji: '🧮', color: '#fcd34d', par: 150 },
 };
 
 export const LEVELS = {
@@ -277,9 +283,220 @@ const G = {
     const items = shuffle(B.TF).slice(0, n).map(([t, a]) => ({ t, a }));
     return { id: `blitz:${items.map((x) => x.t.length).join('')}`, title: '⚡ Sant eller falskt-blixten', prompt: `${n} påståenden – svara SANT eller FALSKT. Minst ${need} rätt krävs!`, check: { kind: 'blitz', items, need }, par: n * 9 };
   },
+  // 🎧 Lyssna: telefonen spelar ljud (inga ljudfiler – tonerna skapas i webbläsaren)
+  listen(used, env, lv) {
+    const E = lv === 'easy', H = lv === 'hard';
+    const plays = E ? 3 : H ? 1 : 2;
+    const base = { title: '🎧 Lyssna noga!', hint: 'Höj volymen och var helt tysta i laget!' };
+    const v = pick(['beeps', 'beeps', 'morse', 'highest', 'same', 'rhythm']);
+    if (v === 'beeps') {
+      if (!E && R.r() < 0.45) {
+        const hi = ri(H ? 7 : 4, H ? 12 : 8), lo = ri(3, H ? 9 : 6);
+        const seq = shuffle([...Array(hi).fill(1), ...Array(lo).fill(0)]);
+        const notes = seq.map((x) => ({ f: x ? 1250 : 420, d: 120, g: ri(H ? 110 : 200, H ? 380 : 520) }));
+        return { ...base, id: `listen:hl:${hi}:${lo}`, prompt: 'Telefonen spelar LJUSA och MÖRKA pip huller om buller. Hur många LJUSA pip hör ni?', sound: { notes, plays }, check: { kind: 'text', num: hi, tol: 0, accept: [String(hi)] }, format: 'beeps2', fmtLabel: 'Bara ljusa pip' };
+      }
+      const n = E ? ri(4, 8) : H ? ri(12, 18) : ri(7, 12);
+      const notes = Array.from({ length: n }, () => ({ f: 880, d: 110, g: ri(E ? 380 : H ? 110 : 180, E ? 650 : H ? 420 : 520) }));
+      return { ...base, id: `listen:beeps:${n}`, prompt: 'Hur många pip hör ni? Räkna tyst för er själva!', sound: { notes, plays }, check: { kind: 'text', num: n, tol: 0, accept: [String(n)] }, format: 'beeps', fmtLabel: 'Räkna pip' };
+    }
+    if (v === 'morse') {
+      const words = B.WORDS.filter((w) => !w.includes(' ') && w.length >= 2 && w.length <= (E ? 3 : H ? 5 : 4));
+      let w, n = 0; do { w = pick(words); } while (used.has(`listen:morse:${w}`) && n++ < 30);
+      const u = E ? 120 : H ? 75 : 95;
+      const notes = [];
+      [...w].forEach((c, i) => [...MORSE[c]].forEach((sym, j, arr) => notes.push({ f: 700, d: sym === '.' ? u : u * 3, g: j === arr.length - 1 ? u * 4 : u, l: String(i + 1) })));
+      return { ...base, id: `listen:morse:${w}`, prompt: `Lyssna på morsekoden – ett ord med ${w.length} bokstäver. Kort pip = prick, långt pip = streck. Använd tabellen!`, sound: { notes, plays: plays + 1, labels: true, labelText: 'Bokstav' },
+        check: { kind: 'text', accept: [w.toLowerCase()] }, data: { method: 'morse' }, format: 'morse', fmtLabel: 'Morseljud' };
+    }
+    const SCALE = [262, 294, 330, 349, 392, 440, 494, 523, 587, 659, 698, 784, 880];
+    if (v === 'highest') {
+      const k = E ? 3 : H ? 5 : 4;
+      let idx;
+      if (H) { const st = ri(0, SCALE.length - k); idx = shuffle(Array.from({ length: k }, (_, i) => st + i)); }
+      else idx = shuffle(SCALE.map((_, i) => i)).slice(0, k);
+      const L = 'ABCDE';
+      const high = R.r() < 0.6;
+      const target = idx.indexOf(high ? Math.max(...idx) : Math.min(...idx));
+      const notes = idx.map((i, j) => ({ f: SCALE[i], d: 550, g: 350, l: L[j] }));
+      const options = idx.map((_, j) => `Ton ${L[j]}`);
+      return { ...base, id: `listen:hi:${idx.join('')}`, prompt: `Ni hör ${k} toner: ${options.join(', ')}. Vilken ton är ${high ? 'HÖGST (ljusast)' : 'LÄGST (mörkast)'}?`, sound: { notes, plays, labels: true, labelText: 'Ton' },
+        check: { kind: 'choice', options, correct: target }, format: 'highest', fmtLabel: high ? 'Högsta tonen' : 'Lägsta tonen' };
+    }
+    if (v === 'same') {
+      const len = E ? 3 : H ? 6 : 4;
+      const mel = Array.from({ length: len }, () => ri(0, SCALE.length - 1));
+      const diff = R.r() < 0.55;
+      const mel2 = [...mel];
+      if (diff) { const p = ri(0, len - 1), step = H ? (R.r() < 0.5 ? 1 : -1) : (R.r() < 0.5 ? 2 : -2); mel2[p] = Math.min(SCALE.length - 1, Math.max(0, mel[p] + step)); if (mel2[p] === mel[p]) mel2[p] = mel[p] === 0 ? 2 : mel[p] - 2; }
+      const notes = [...mel.map((i) => ({ f: SCALE[i], d: 330, g: 90, l: '1' })), { f: 0, d: 900, g: 0, l: '' }, ...mel2.map((i) => ({ f: SCALE[i], d: 330, g: 90, l: '2' }))];
+      const options = ['Samma melodi', 'Olika melodier'];
+      return { ...base, id: `listen:same:${mel.join('')}${diff ? 'd' : 's'}`, prompt: `Ni hör två korta melodier efter varandra. Är de exakt likadana?`, sound: { notes, plays, labels: true, labelText: 'Melodi' },
+        check: { kind: 'choice', options, correct: diff ? 1 : 0 }, format: 'same', fmtLabel: 'Samma eller olika?' };
+    }
+    const k = E ? 4 : H ? 7 : 5;
+    const gaps = Array.from({ length: k - 1 }, () => pick(E ? [300, 700] : [250, 500, 750]));
+    const notes = [...gaps.map((g) => ({ f: 640, d: 90, g: g - 90 })), { f: 640, d: 90, g: 0 }];
+    return { ...base, id: `listen:rhythm:${gaps.join('-')}`, prompt: `Lyssna på rytmen (${k} slag) och knacka sedan samma rytm på den stora knappen!`, sound: { notes, plays: plays + 1 },
+      check: { kind: 'rhythm', gaps, tol: E ? 0.38 : H ? 0.22 : 0.3 }, format: 'rhythm', fmtLabel: 'Härma rytmen', par: 60 };
+  },
+  // 📏 Uppskatta: ju närmare desto fler poäng
+  estimate(used, env, lv) {
+    const E = lv === 'easy', H = lv === 'hard';
+    const k = E ? 1.4 : H ? 0.7 : 1;
+    const bands = [0.1, 0.25, 0.5].map((x) => +(x * k).toFixed(3));
+    const est = (num, unit) => ({ kind: 'estimate', num, unit, bands });
+    const v = pick(['fact', 'fact', 'dots', 'crowd', 'percent', 'angle']);
+    const title = '📏 Uppskatta – ju närmare desto bättre!';
+    const hint = `Inom ${Math.round(bands[0] * 100)} % = fullpoäng, inom ${Math.round(bands[2] * 100)} % = godkänt med avdrag.`;
+    if (v === 'fact') {
+      const [[q, num, unit], id] = pickUnused(B3.ESTIMATES, 'est', used);
+      return { id, title, prompt: q, check: est(num, unit), hint, format: 'fact', fmtLabel: 'Gissa siffran' };
+    }
+    if (v === 'dots' || v === 'crowd') {
+      const n = E ? ri(10, 22) : H ? ri(45, 80) : ri(22, 40);
+      const e = pick(['🔴', '⭐', '🐞', '🟦', '🍬', '🐟', '🌼', '🍪']);
+      const secs = E ? 6 : H ? 3 : 4;
+      if (v === 'crowd') {
+        const e2 = pick(['🟡', '🍋', '🐥', '🌕'].filter((x) => x !== e)), n2 = Math.round(n * (0.5 + R.r()));
+        return { id: `est:crowd:${n}`, title, prompt: `Ni får se en bild i ${secs} sekunder. Hur många ${e} finns det? (Bry er inte om ${e2})`, flash: { e, n, e2, n2, secs }, check: est(n, `st ${e}`), hint, format: 'crowd', fmtLabel: 'Folkmassan' };
+      }
+      return { id: `est:dots:${n}`, title, prompt: `Ni får se en bild i ${secs} sekunder. Hur många ${e} är det?`, flash: { e, n, secs }, check: est(n, `st ${e}`), hint, format: 'dots', fmtLabel: 'Blixtbild' };
+    }
+    if (v === 'percent') {
+      const p = ri(4, 19) * 5 + ri(-2, 2);
+      return { id: `est:pct:${p}`, title, prompt: 'Hur många procent av cirkeln är färgad?', svg: pieSvg(p), check: est(p, '%'), hint, format: 'percent', fmtLabel: 'Procent' };
+    }
+    const a = ri(2, 17) * 10 + ri(-4, 4);
+    return { id: `est:ang:${a}`, title, prompt: 'Hur många grader är vinkeln mellan de två linjerna?', svg: angleSvg(a), check: est(a, 'grader'), hint: `${hint} (Rät vinkel = 90°)`, format: 'angle', fmtLabel: 'Vinkel' };
+  },
+  // 📖 Läs och minns: något visas en kort stund och försvinner – sedan kommer frågan
+  recall(used, env, lv) {
+    const E = lv === 'easy', H = lv === 'hard';
+    const secs = E ? 30 : H ? 15 : 22;
+    const title = '📖 Läs och minns';
+    const v = pick(['story', 'story', 'missing', 'grid', 'digits', 'order']);
+    const choiceOf = (answer, others) => { const options = shuffle([answer, ...shuffle(others.filter((x) => x !== answer)).slice(0, 3)]); return { kind: 'choice', options, correct: options.indexOf(answer) }; };
+    if (v === 'story') {
+      const gen = (x) => (/[sxz]$/.test(x) ? x : `${x}s`);
+      const N = pick(B3.NAMES), P = pick(B3.PLACES), t = ri(8, 18), n = ri(2, 9), sn = pick(B3.SNACKS);
+      const col = pick(B3.COLORS3), [item, g2] = pick(B3.BAGITEMS), [pet, petName] = pick(B3.PETS);
+      const VEH = [['tog bussen', 'buss'], ['cyklade', 'cykel'], ['tog tåget', 'tåg'], ['åkte taxi', 'taxi'], ['tog båten', 'båt'], ['åkte spårvagn', 'spårvagn'], ['gick', 'till fots'], ['åkte sparkcykel', 'sparkcykel']];
+      const [vt, vn] = pick(VEH);
+      const text = `${N} ${vt} till ${P} klockan ${t}. I väskan låg ${n} ${sn}. ${N} hade ${g2} ${g2 === 'en' ? col[0] : col[1]} ${item} och sällskap av sin ${pet} som hette ${petName}.`;
+      const qs = [
+        [`Vilken färg hade ${gen(N)} ${item}?`, cap(col[0]), B3.COLORS3.map((c) => cap(c[0]))],
+        [`Hur många ${sn} låg i väskan?`, String(n), [n - 2, n - 1, n + 1, n + 2, n + 3].filter((x) => x > 0).map(String)],
+        [`Vad hette ${gen(N)} ${pet}?`, petName, B3.PETS.map((x) => x[1])],
+        [`Vart skulle ${N}?`, cap(P), B3.PLACES.map(cap)],
+        [`Vilken tid var det?`, `Klockan ${t}`, [t - 2, t - 1, t + 1, t + 2].map((x) => `Klockan ${x}`)],
+        [`Hur tog sig ${N} dit?`, cap(vn), VEH.map((x) => cap(x[1]))],
+        [`Vilket djur hade ${N} med sig?`, cap(pet), B3.PETS.map((x) => cap(x[0]))],
+      ];
+      const [q, ans, pool] = pick(qs);
+      const check = H && !/^Klockan/.test(ans) ? { kind: 'text', accept: [ans.toLowerCase(), ...(/^\d+$/.test(ans) ? [] : [])], ...(/^\d+$/.test(ans) ? { num: +ans, tol: 0 } : {}) } : choiceOf(ans, pool);
+      return { id: `recall:story:${N}${P}${t}`, title, prompt: q, memo: { text, secs }, check, format: 'story', fmtLabel: 'Berättelsen' };
+    }
+    if (v === 'missing' || v === 'order') {
+      const k = E ? 5 : H ? 9 : 7;
+      const words = shuffle(B3.MEMOWORDS).slice(0, k + 3);
+      const list = words.slice(0, k), extra = words.slice(k);
+      if (v === 'missing') {
+        const ans = cap(extra[0]);
+        const options = shuffle([ans, ...shuffle(list).slice(0, 3).map(cap)]);
+        return { id: `recall:miss:${list.join('')}`, title, prompt: 'Vilket av dessa ord fanns INTE med i listan?', memo: { lines: list.map(cap), secs: Math.round(secs * 0.8) }, check: { kind: 'choice', options, correct: options.indexOf(ans) }, format: 'missing', fmtLabel: 'Vad saknas?' };
+      }
+      const p = ri(1, k - 1);
+      return { id: `recall:order:${list.join('')}`, title, prompt: `Vilket ord stod på plats nummer ${p + 1} i listan?`, memo: { lines: list.map((w, i) => `${i + 1}. ${cap(w)}`), secs: Math.round(secs * 0.8) }, check: choiceOf(cap(list[p]), list.map(cap)), format: 'order', fmtLabel: 'Vilken plats?' };
+    }
+    if (v === 'grid') {
+      const cols = H ? 4 : 3;
+      const grid = shuffle(B3.MEMOEMOJI).slice(0, cols * cols);
+      const pos = [['uppe till vänster', 0], ['uppe till höger', cols - 1], ['nere till vänster', cols * (cols - 1)], ['nere till höger', cols * cols - 1], ...(cols === 3 ? [['i mitten', 4]] : [['på andra raden längst till vänster', cols]])];
+      const [where, i] = pick(pos);
+      return { id: `recall:grid:${grid.join('')}`, title, prompt: `Vilken bild låg ${where}?`, memo: { grid, cols, secs: E ? 12 : H ? 7 : 9 }, check: choiceOf(grid[i], grid), format: 'grid', fmtLabel: 'Bildrutnät' };
+    }
+    const k = E ? 5 : H ? 9 : 7;
+    const digits = Array.from({ length: k }, () => ri(0, 9)).join('');
+    return { id: `recall:digits:${digits}`, title, prompt: 'Skriv sifferkoden ni just såg – i rätt ordning!', memo: { big: digits.split('').join(' '), secs: E ? 8 : H ? 5 : 6 }, check: { kind: 'text', accept: [digits] }, format: 'digits', fmtLabel: 'Sifferkod' };
+  },
+  // 🖼️ Bildgåtor
+  pic(used, env, lv) {
+    const E = lv === 'easy', H = lv === 'hard';
+    const title = '🖼️ Bildgåtan';
+    const v = pick(['spot', 'spot', 'zoom', 'pixel', 'sil', 'ladder', 'shapes']);
+    if (v === 'spot') {
+      const cols = E ? 3 : H ? 5 : 4, n = cols * cols;
+      const [a, b] = pick(B3.LOOKPAIRS);
+      const fill = shuffle(B3.MEMOEMOJI.filter((x) => x !== a && x !== b)).slice(0, H ? 3 : 2);
+      const left = Array.from({ length: n }, () => (R.r() < 0.55 ? a : pick(fill)));
+      const diffs = shuffle(left.map((x, i) => i).filter((i) => left[i] === a)).slice(0, H ? 2 : 1);
+      if (!diffs.length) { left[0] = a; diffs.push(0); }
+      const right = left.map((x, i) => (diffs.includes(i) ? b : x));
+      return { id: `pic:spot:${left.join('')}`, title, prompt: H ? 'Det finns 2 skillnader mellan bilderna. Tryck på dem i den högra bilden!' : 'En ruta skiljer sig mellan bilderna. Tryck på den i den högra bilden!',
+        check: { kind: 'tapgrid', left, right, cols, diffs }, format: 'spot', fmtLabel: 'Hitta felet' };
+    }
+    if (v === 'ladder') {
+      const n = E ? 3 : H ? 5 : 4, rows = E ? 5 : H ? 11 : 8;
+      const rungs = []; let last = -2;
+      for (let r = 0; r < rows; r++) { let c; do { c = ri(0, n - 2); } while (c === last && n > 2); rungs.push({ r, c }); last = c; }
+      let pos = ri(0, n - 1); const start = pos;
+      rungs.forEach(({ c }) => { if (c === pos) pos++; else if (c === pos - 1) pos--; });
+      const L = 'ABCDE';
+      const options = Array.from({ length: n }, (_, i) => `${i + 1}`);
+      return { id: `pic:ladder:${rungs.map((x) => x.c).join('')}${start}`, title, prompt: `Följ linjen från ${L[start]} uppifrån och ner. Varje gång ni når en tvärslå MÅSTE ni ta den. Vilken siffra hamnar ni på?`,
+        svg: ladderSvg(n, rungs, start), check: { kind: 'choice', options, correct: pos }, format: 'ladder', fmtLabel: 'Linjelabyrint' };
+    }
+    if (v === 'shapes') {
+      const total = E ? 12 : H ? 30 : 20;
+      const shapes = ['cirklar', 'kvadrater', 'trianglar'], colors = [['röda', '#ef4444'], ['blå', '#3b82f6'], ['gula', '#facc15'], ['gröna', '#22c55e']];
+      const items = Array.from({ length: total }, () => ({ s: ri(0, 2), c: ri(0, H ? 3 : 2) }));
+      const t = { ...pick(items) };
+      const ans = items.filter((x) => x.s === t.s && x.c === t.c).length;
+      const q = `Hur många ${colors[t.c][0]} ${shapes[t.s]} finns det i bilden?`;
+      const check = E ? (() => { const c = numChoices(ans); return { kind: 'choice', options: c.options, correct: c.correct }; })() : { kind: 'text', num: ans, tol: 0, accept: [String(ans)] };
+      return { id: `pic:shapes:${items.map((x) => x.s + '' + x.c).join('')}`, title, prompt: q, svg: shapesSvg(items, colors.map((c) => c[1])), check, format: 'shapes', fmtLabel: 'Räkna former' };
+    }
+    const [[e, name, cat], id] = pickUnused(B3.PICS, 'pic', used);
+    const pool = B3.PICS.filter((x) => x[2] === cat).map((x) => cap(x[1]));
+    const picture = v === 'zoom' ? { e, mode: 'zoom', k: E ? 3.5 : H ? 8 : 5.5, x: ri(25, 75), y: ri(25, 75) }
+      : v === 'pixel' ? { e, mode: 'pixel', px: E ? 12 : H ? 6 : 8 }
+        : { e, mode: 'sil', flip: H ? pick(['x', 'y']) : '' };
+    const prompt = { zoom: 'Vi har zoomat in jättemycket. Vad är det på bilden? (Bilden zoomar ut lite för varje fel svar.)', pixel: 'Bilden är supersuddig. Vad föreställer den? (Den blir skarpare för varje fel svar.)', sil: 'Bara skuggan syns! Vad är det?' }[v];
+    const m = { id: `${id}:${v}`, title, prompt, picture, check: { kind: 'text', accept: [name] }, hint: `Kategori: ${cat}. ${name.length} bokstäver.`, format: v, fmtLabel: { zoom: 'Inzoomad', pixel: 'Pixlig', sil: 'Siluett' }[v] };
+    if (!H) { const c = textChoices(cap(name), pool); m.check = { kind: 'choice', options: c.options, correct: c.correct }; }
+    return m;
+  },
+  // 🧮 Räkna i verkligheten – svaret skickas med ett foto till spelledaren
+  count(used, env, lv) {
+    const E = lv === 'easy', H = lv === 'hard';
+    const okEnv = (x) => x === 'any' || env === 'mixed' || x === env;
+    const title = '🧮 Räkna i verkligheten';
+    const v = pick(['count', 'count', 'tally', 'collect', 'pace', 'compare']);
+    if (v === 'tally') {
+      const [[txt], id] = pickUnused(B3.TALLIES.filter((x) => okEnv(x[1])), 'tally', used);
+      const secs = E ? 45 : H ? 90 : 60;
+      return { id, title, prompt: `${txt} ${secs} sekunder! Starta räknaren och tryck +1 för varje. Fota sedan platsen.`, check: { kind: 'count', tally: secs }, par: secs + 90, format: 'tally', fmtLabel: 'Räknaren' };
+    }
+    if (v === 'collect') {
+      const [[what], id] = pickUnused(B3.COLLECTS.filter((x) => okEnv(x[1])), 'collect', used);
+      const n = E ? ri(4, 6) : H ? ri(9, 13) : ri(6, 9);
+      return { id: `${id}:${n}`, title, prompt: `Samla exakt ${n} ${what}, lägg dem i en rad och fota raden.`, check: { kind: 'count', noNum: true }, par: 180, format: 'collect', fmtLabel: 'Samla ihop' };
+    }
+    if (v === 'pace') {
+      const [[where], id] = pickUnused(B3.PACES.filter((x) => okEnv(x[1])), 'pace', used);
+      return { id, title, prompt: `Hur många steg är det ${where}? Gå och räkna, skriv antalet och fota sträckan.`, check: { kind: 'count' }, par: 120, format: 'pace', fmtLabel: 'Stega upp' };
+    }
+    if (v === 'compare') {
+      const [[[a, b]], id] = pickUnused(B3.COMPARES.filter((x) => okEnv(x[1])), 'compare', used);
+      return { id, title, prompt: `Räkna både ${a} och ${b} som ni kan se härifrån. Skriv båda antalen och fota som bevis.`, check: { kind: 'count', two: [a, b] }, par: 150, format: 'compare', fmtLabel: 'Vilka är flest?' };
+    }
+    const [[txt], id] = pickUnused(B3.COUNTS.filter((x) => okEnv(x[1])), 'count', used);
+    return { id, title, prompt: `${txt} Skriv antalet och fota som bevis.`, check: { kind: 'count' }, par: 120, format: 'count', fmtLabel: 'Räkna' };
+  },
   chain(used, env, lv) {
     const out = env !== 'indoor';
-    const variants = ['spyword', 'trio', 'codechain', 'brainhunt', ...(out ? ['delivery', 'delivery', 'treasure'] : [])];
+    const variants = ['spyword', 'trio', 'codechain', 'brainhunt', 'senses', ...(out ? ['delivery', 'delivery', 'treasure'] : [])];
     const v = pick(variants);
     const g = (t) => generate(t, env, [...used], lv);
     let steps, title, intro;
@@ -292,11 +509,47 @@ const G = {
     }
     if (v === 'trio') { steps = [g('riddle'), g('logic'), g('quiz')]; title = 'Trippelprovet'; intro = 'Tre hjärnnötter i rad – gåta, logik och quiz.'; }
     if (v === 'codechain') { steps = [g('cipher'), g('emoji'), g('sort')]; title = 'Kodkedjan'; intro = 'Varje rätt svar låser upp nästa kodlås.'; }
+    if (v === 'senses') { steps = [g('listen'), g('recall'), g('pic')]; title = 'Sinnesprovet'; intro = 'Öron, minne och ögon – tre prov i rad!'; }
     if (v === 'brainhunt') { steps = [g('blitz'), g('photo')]; title = 'Blixt och bild'; intro = 'Först en snabb sant/falskt-runda, sedan ett fotouppdrag.'; }
     steps = steps.map((s) => ({ type: s.type || 'cipher', par: s.par || 60, uid: s.uid || uidShort(), ...s, quirk: null }));
     return { id: `chain:${v}:${steps.map((s) => s.id).join('|')}`, title: `🔗 ${title}`, prompt: intro, steps, check: { kind: 'chain' }, par: steps.reduce((a, s) => a + s.par, 0) };
   },
 };
+
+// ---- SVG för bildgåtor
+function pieSvg(p) {
+  const a = (p / 100) * Math.PI * 2, r = 70, x = 100 + r * Math.sin(a), y = 100 - r * Math.cos(a);
+  const rot = ri(0, 359);
+  return `<svg viewBox="0 0 200 200" class="pic-svg-el"><circle cx="100" cy="100" r="${r}" fill="#1e293b" stroke="#e5e7eb" stroke-width="3"/>
+    <path d="M100 100 L100 ${100 - r} A${r} ${r} 0 ${p > 50 ? 1 : 0} 1 ${x.toFixed(1)} ${y.toFixed(1)} Z" fill="#f97316" transform="rotate(${rot} 100 100)"/></svg>`;
+}
+function angleSvg(deg) {
+  const rot = ri(0, 359), L = 85, a = (deg * Math.PI) / 180;
+  return `<svg viewBox="0 0 200 200" class="pic-svg-el"><g transform="rotate(${rot} 100 100)" stroke-linecap="round">
+    <line x1="100" y1="100" x2="${100 + L}" y2="100" stroke="#e5e7eb" stroke-width="5"/>
+    <line x1="100" y1="100" x2="${(100 + L * Math.cos(a)).toFixed(1)}" y2="${(100 - L * Math.sin(a)).toFixed(1)}" stroke="#e5e7eb" stroke-width="5"/>
+    <circle cx="100" cy="100" r="6" fill="#facc15"/></g></svg>`;
+}
+function ladderSvg(n, rungs, start) {
+  const W = 60, H = 22, top = 34, w = n * W, h = top + rungs.length * H + 40;
+  const x = (i) => W / 2 + i * W;
+  const L = 'ABCDE';
+  return `<svg viewBox="0 0 ${w} ${h}" class="pic-svg-el">
+    ${Array.from({ length: n }, (_, i) => `<line x1="${x(i)}" y1="${top - 8}" x2="${x(i)}" y2="${h - 30}" stroke="#e5e7eb" stroke-width="4"/>
+      <text x="${x(i)}" y="20" text-anchor="middle" font-size="18" font-weight="900" fill="${i === start ? '#facc15' : '#94a3b8'}">${L[i]}</text>
+      <text x="${x(i)}" y="${h - 8}" text-anchor="middle" font-size="18" font-weight="900" fill="#e5e7eb">${i + 1}</text>`).join('')}
+    ${rungs.map(({ r, c }) => `<line x1="${x(c)}" y1="${top + r * H + 11}" x2="${x(c + 1)}" y2="${top + r * H + 11}" stroke="#60a5fa" stroke-width="4"/>`).join('')}</svg>`;
+}
+function shapesSvg(items, cols) {
+  const g = Math.ceil(Math.sqrt(items.length * 1.6)), S = 300 / g;
+  const cells = shuffle(Array.from({ length: g * g }, (_, i) => i)).slice(0, items.length);
+  return `<svg viewBox="0 0 300 300" class="pic-svg-el">${items.map((it, i) => {
+    const cx = (cells[i] % g) * S + S / 2 + (R.r() - 0.5) * S * 0.2, cy = Math.floor(cells[i] / g) * S + S / 2 + (R.r() - 0.5) * S * 0.2, r = S * 0.32, f = cols[it.c];
+    if (it.s === 0) return `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${f}"/>`;
+    if (it.s === 1) return `<rect x="${(cx - r).toFixed(1)}" y="${(cy - r).toFixed(1)}" width="${(2 * r).toFixed(1)}" height="${(2 * r).toFixed(1)}" fill="${f}" transform="rotate(${ri(0, 40)} ${cx.toFixed(1)} ${cy.toFixed(1)})"/>`;
+    return `<polygon points="${cx.toFixed(1)},${(cy - r).toFixed(1)} ${(cx + r).toFixed(1)},${(cy + r * 0.8).toFixed(1)} ${(cx - r).toFixed(1)},${(cy + r * 0.8).toFixed(1)}" fill="${f}"/>`;
+  }).join('')}</svg>`;
+}
 
 function cipherOf(w, m, lv, id) {
   let code, help;
@@ -334,10 +587,10 @@ export function generate(type, env = 'mixed', usedArr = [], level = 'normal') {
 export function planTypes(count, env, seed) {
   R.r = rng(seed);
   const w = env === 'indoor'
-    ? { photo: 1.5, hunt: 1.4, draw: 1, riddle: 1.2, emoji: 1.2, quiz: 1.2, web: 1, cipher: 1.2, logic: 1.2, game: 1.2, motion: 0.8, sort: 1, blitz: 1, chain: 1.3 }
+    ? { photo: 1.5, hunt: 1.4, draw: 1, riddle: 1.2, emoji: 1.2, quiz: 1.2, web: 1, cipher: 1.2, logic: 1.2, game: 1.2, motion: 0.8, sort: 1, blitz: 1, chain: 1.3, listen: 1, estimate: 1, recall: 1, pic: 1.1, count: 0.8 }
     : env === 'outdoor'
-      ? { gps: 2.6, photo: 1.6, hunt: 1.6, riddle: 0.8, emoji: 0.8, quiz: 0.8, web: 0.8, cipher: 0.9, logic: 0.8, game: 0.8, motion: 0.8, draw: 0.3, sort: 0.7, blitz: 0.7, chain: 1.6 }
-      : { gps: 1.8, photo: 1.4, hunt: 1.4, draw: 0.6, riddle: 1, emoji: 1, quiz: 1, web: 0.9, cipher: 1, logic: 1, game: 1, motion: 0.8, sort: 0.9, blitz: 0.9, chain: 1.5 };
+      ? { gps: 2.6, photo: 1.6, hunt: 1.6, riddle: 0.8, emoji: 0.8, quiz: 0.8, web: 0.8, cipher: 0.9, logic: 0.8, game: 0.8, motion: 0.8, draw: 0.3, sort: 0.7, blitz: 0.7, chain: 1.6, listen: 0.6, estimate: 0.7, recall: 0.6, pic: 0.7, count: 1.3 }
+      : { gps: 1.8, photo: 1.4, hunt: 1.4, draw: 0.6, riddle: 1, emoji: 1, quiz: 1, web: 0.9, cipher: 1, logic: 1, game: 1, motion: 0.8, sort: 0.9, blitz: 0.9, chain: 1.5, listen: 0.8, estimate: 0.8, recall: 0.8, pic: 0.9, count: 1 };
   const types = Object.keys(w);
   let seq = shuffle(types).slice(0, Math.min(count, types.length));
   while (seq.length < count) seq.push(wpick(w));
@@ -375,9 +628,9 @@ const SNAPS = ['Fota lagledaren utan att lagledaren märker det! 🤫', 'Fota en
 export function generateBonus(env, usedArr = [], level = 'normal') {
   const used = new Set(usedArr);
   const lv = LEVELS[level] ? level : 'normal';
-  const v = pick(['quiz', 'quiz', 'emoji', 'riddle', 'cipher', 'sort', 'stopwatch', 'findodd', 'catch', 'snap', 'snap']);
+  const v = pick(['quiz', 'quiz', 'emoji', 'riddle', 'cipher', 'sort', 'pic', 'estimate', 'stopwatch', 'findodd', 'catch', 'snap', 'snap']);
   let m;
-  if (['quiz', 'emoji', 'riddle', 'cipher', 'sort'].includes(v)) m = { type: v, ...G[v](used, env, lv) };
+  if (['quiz', 'emoji', 'riddle', 'cipher', 'sort', 'pic', 'estimate'].includes(v)) m = { type: v, ...G[v](used, env, lv) };
   else if (v === 'snap') { const s = pick(SNAPS); m = { type: 'photo', id: `bsnap:${s}`, title: 'Hemligt fotouppdrag', prompt: s, check: { kind: 'photo' } }; }
   else { let g = G.game(used, env, lv), n = 0; while (g.check.variant !== v && n++ < 60) g = G.game(used, env, lv); m = { type: 'game', ...g }; }
   return { ...m, par: 40, bonus: true, uid: uidShort() };

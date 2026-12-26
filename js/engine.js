@@ -30,7 +30,8 @@ export function isLocked(team, now) {
   return team.cur && team.cur.status === 'penalty' && now < team.cur.penaltyUntil;
 }
 
-export function correctPatch(team, uid, now, at) {
+// deduct = extra poängavdrag (t.ex. när en uppskattning bara var ungefär rätt)
+export function correctPatch(team, uid, now, at, deduct = 0) {
   const c = team.cur;
   if (!c || c.m.uid !== uid || team.finishedAt) return null;
   if (isLocked(team, now)) return null;
@@ -39,7 +40,7 @@ export function correctPatch(team, uid, now, at) {
     return { cur: { ...c, step: (c.step || 0) + 1, status: 'active', subId: null, gps: null }, lastStep: { at: now, step: (c.step || 0) + 1 } };
   }
   const secs = Math.max(0, ((at || now) - c.startedAt) / 1000);
-  const pts = calcPoints(c.m, secs, c.wrong);
+  const pts = calcPoints(c.m, secs, c.wrong + (deduct || 0));
   const res = { type: c.m.type, title: c.m.title, points: pts, secs: Math.round(secs), wrong: c.wrong, fails: c.fails || 0 };
   const results = [...(team.results || []), res];
   const idx = team.idx + 1;

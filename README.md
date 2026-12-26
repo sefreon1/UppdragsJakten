@@ -58,6 +58,11 @@ Alla lag får **samma typer av uppdrag i samma ordning, men med olika innehåll*
 | 🔗 Kedjeuppdrag | 2–3 steg i rad, t.ex. GPS-punkt → kodat meddelande, eller knäck koden → fota det hemliga ordet |
 | 🎮 Agentprov | Stoppa klockan på exakt 7,00 s, minnessekvens, hitta dubbelagenten, fånga spioner, huvudräkning |
 | 🤸 Rörelse | Skaka telefonen, balansera den platt, hoppa (med tryckvariant om sensor saknas) |
+| 🎧 Lyssna | Räkna pip, bara ljusa pip, morse som ljud, vilken ton är högst/lägst, samma eller olika melodi, härma en rytm |
+| 📏 Uppskatta | Gissa ett tal (Eiffeltornets höjd), hur många prickar i en blixtbild, procent av en cirkel, vinkel. Ju närmare desto fler poäng |
+| 📖 Läs och minns | En kort berättelse, ordlista, bildrutnät eller sifferkod visas en stund och försvinner, sedan kommer frågan |
+| 🖼️ Bildgåta | Hitta felet mellan två bilder, inzoomad bild, pixlig bild, siluett, linjelabyrint, räkna former |
+| 🧮 Räkna | Räkna fönster eller trappsteg, räknare på tid (bilar som passerar), samla exakt 7 stenar, stega upp en sträcka. Svar och foto går till spelledaren |
 
 ### Samma innehåll i olika format
 Varje fråga, gåta och rebus kan visas på flera sätt:
@@ -101,6 +106,11 @@ Antalet uppdrag går att välja från 6 till 40, och tidsuppskattningen räknas 
 | 📍 Spaning ute | Gå till hemlig punkt (pil och karta), varmt/kallt, kompassuppdrag, triangelrutt (allt inom 30–90 m) |
 | 🎮 Agentprov | Stoppa klockan på exakt 7,00 s, minnessekvens, hitta dubbelagenten, fånga spioner, huvudräkning |
 | 🤸 Rörelse | Skaka telefonen, balansera den platt, hoppa (med tryckvariant om sensor saknas) |
+| 🎧 Lyssna | Räkna pip, bara ljusa pip, morse som ljud, vilken ton är högst/lägst, samma eller olika melodi, härma en rytm |
+| 📏 Uppskatta | Gissa ett tal (Eiffeltornets höjd), hur många prickar i en blixtbild, procent av en cirkel, vinkel. Ju närmare desto fler poäng |
+| 📖 Läs och minns | En kort berättelse, ordlista, bildrutnät eller sifferkod visas en stund och försvinner, sedan kommer frågan |
+| 🖼️ Bildgåta | Hitta felet mellan två bilder, inzoomad bild, pixlig bild, siluett, linjelabyrint, räkna former |
+| 🧮 Räkna | Räkna fönster eller trappsteg, räknare på tid (bilar som passerar), samla exakt 7 stenar, stega upp en sträcka. Svar och foto går till spelledaren |
 
 Många uppdrag skapas med slump ur mallar, så det blir tusentals varianter och olika uppdrag varje gång.
 
@@ -152,7 +162,7 @@ Firebase gratisnivå (Spark) ger 50 000 läsningar och 20 000 skrivningar per dy
 
 ## ✍️ Lägg till egna uppdrag
 
-Frågor och gåtor finns i [`js/bank.js`](js/bank.js). Fotojakt-listor och agentordrar finns i [`js/bank2.js`](js/bank2.js). Öppna filen på GitHub, klicka på ✏️ och lägg till rader:
+Frågor och gåtor finns i [`js/bank.js`](js/bank.js). Fotojakt-listor och agentordrar finns i [`js/bank2.js`](js/bank2.js). Bildgåtor, berättelsedetaljer, uppskattningsfrågor och räkneuppdrag finns i [`js/bank3.js`](js/bank3.js). Öppna filen på GitHub, klicka på ✏️ och lägg till rader:
 
 ```js
 // Gåta: [fråga, [godkända svar], ledtråd]
@@ -200,6 +210,7 @@ python3 -m http.server 8000
 | `js/missions.js` | Uppdragsgenerator, format, nivåer och planering |
 | `js/bank.js` | Uppdragsbanken (frågor, gåtor, fotouppdrag, sortering, sant/falskt …) |
 | `js/bank2.js` | Fotojakt-listor och agentordrar |
+| `js/bank3.js` | Innehåll för Lyssna, Uppskatta, Läs och minns, Bildgåta och Räkna |
 | `js/play.js` | Visning av uppdrag och svarsinmatning |
 | `js/geo.js` | GPS-uppdragen |
 | `js/games.js` | Minispel och rörelseprov |

@@ -53,6 +53,29 @@ export const sfx = {
   tap: () => beep([660], 0.04, 'triangle', 0.06),
 };
 
+// Spela en tonföljd: notes = [{ f: Hz (0 = tyst), d: ms, g: paus ms, l: etikett }]
+export function playNotes(notes, onNote) {
+  const timers = [];
+  try {
+    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+    if (ac.state === 'suspended') ac.resume();
+    const t0 = ac.currentTime + 0.15; let t = t0;
+    notes.forEach((n, i) => {
+      if (n.f) {
+        const o = ac.createOscillator(), g = ac.createGain(), d = n.d / 1000;
+        o.type = n.w || 'sine'; o.frequency.value = n.f;
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.3, t + 0.012);
+        g.gain.setValueAtTime(0.3, t + Math.max(0.02, d - 0.03)); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+        o.connect(g).connect(ac.destination); o.start(t); o.stop(t + d + 0.02);
+      }
+      if (onNote) timers.push(setTimeout(() => onNote(i, n), (t - ac.currentTime) * 1000));
+      t += (n.d + (n.g || 0)) / 1000;
+    });
+    const total = (t - ac.currentTime) * 1000 + 200;
+    return { done: new Promise((r) => timers.push(setTimeout(r, total))), stop: () => timers.forEach(clearTimeout) };
+  } catch { return { done: Promise.resolve(), stop: () => {} }; }
+}
+
 // ---- Konfetti
 export function confetti(n = 120) {
   const c = h('canvas', { class: 'confetti' });
